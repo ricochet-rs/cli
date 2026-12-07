@@ -149,18 +149,18 @@ steps:
     settings:
       acl: ''
       bucket: ricochet-cli
-      region: eu-central-003
-      endpoint: https://s3.eu-central-003.backblazeb2.com
+      region: fr-par
+      endpoint: https://s3.fr-par.scw.cloud
       access_key:
         from_secret:
           integration: 1
-          path: backblaze/tokens/cicd
-          key: keyID
+          path: scaleway/storage/releases
+          key: access_key_id
       secret_key:
         from_secret:
           integration: 1
-          path: backblaze/tokens/cicd
-          key: applicationKey
+          path: scaleway/storage/releases
+          key: secret_access_key
       source: target/binaries/**/*
       strip_prefix: target/binaries/
       target: /

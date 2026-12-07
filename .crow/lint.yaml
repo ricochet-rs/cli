@@ -36,20 +36,20 @@ steps:
     image: codefloe.com/crow-plugins/sccache:0.4.0
     depends_on: []
     settings:
-      s3-endpoint: https://s3.eu-central-003.backblazeb2.com
+      s3-endpoint: https://s3.fr-par.scw.cloud
       s3-bucket: ricochet-sccache
-      s3-region: eu-central-003
+      s3-region: fr-par
       s3-key-prefix: ${CI_REPO_NAME}
       s3-access-key:
         from_secret:
           integration: 1
-          path: backblaze/tokens/cicd
-          key: keyID
+          path: scaleway/storage/sccache
+          key: access_key_id
       s3-secret-key:
         from_secret:
           integration: 1
-          path: backblaze/tokens/cicd
-          key: applicationKey
+          path: scaleway/storage/sccache
+          key: secret_access_key
 
   rust-lint:
     image: reg.ricochet.rs/docker.io/library/rust:1.100
