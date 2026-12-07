@@ -18,7 +18,7 @@ cache:
 
 steps:
   prek:
-    image: reg.ricochet.rs/docker.io/library/alpine:3.24
+    image: reg.ricochet.rs/docker.io/library/alpine:3.25
     depends_on: []
     environment:
       PREK_VERSION: v0.3.9
@@ -103,7 +103,7 @@ steps:
     when:
       - event: pull_request
       - event: pull_request_edited
-    image: reg.ricochet.rs/docker.io/commitlint/commitlint:21.2.3
+    image: reg.ricochet.rs/docker.io/commitlint/commitlint:21.3.0
     depends_on: []
     commands:
       - echo $${CI_COMMIT_PULL_REQUEST_TITLE} | commitlint

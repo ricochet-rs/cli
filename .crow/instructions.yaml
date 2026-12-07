@@ -13,7 +13,7 @@ steps:
     when:
       - event: pull_request
       - event: pull_request_edited
-    image: reg.ricochet.rs/docker.io/library/alpine:3.24
+    image: reg.ricochet.rs/docker.io/library/alpine:3.25
     environment:
       GH_TOKEN:
         from_secret: agent_instructions_token
@@ -27,7 +27,7 @@ steps:
       - event: push
         branch:
           - ${CI_REPO_DEFAULT_BRANCH}
-    image: reg.ricochet.rs/docker.io/library/alpine:3.24
+    image: reg.ricochet.rs/docker.io/library/alpine:3.25
     environment:
       GH_TOKEN:
         from_secret: agent_instructions_token
