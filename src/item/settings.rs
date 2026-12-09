@@ -510,7 +510,7 @@ impl SettingsSync {
                 return Ok(());
             }
             (Self::Apply, Err(e)) => {
-                return Err(e.context("Deployed, but could not read the item's settings"));
+                return Err(e.context("Could not read the item's settings"));
             }
         };
         if changes.is_empty() {
@@ -535,7 +535,7 @@ impl SettingsSync {
                 client
                     .update_settings(id, &patch)
                     .await
-                    .context("Deployed, but could not apply the settings")?;
+                    .context("Could not apply the settings")?;
                 eprintln!("\n{listed}\n\n{} Settings updated", "✓".green().bold());
             }
         }

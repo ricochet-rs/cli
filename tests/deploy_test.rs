@@ -1481,6 +1481,10 @@ max_connections = 10
         let err = deploy(ricochet_cli::item::settings::SettingsSync::Apply)
             .await
             .unwrap_err();
-        assert!(err.to_string().contains("Deployed, but"), "{err}");
+        assert!(
+            err.to_string()
+                .contains("but the settings were not applied"),
+            "{err}"
+        );
     }
 }

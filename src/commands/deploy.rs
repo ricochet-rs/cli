@@ -304,7 +304,20 @@ pub async fn deploy(
             }
 
             if let Some(id) = &content_id {
-                settings.run(&client, id, &ricochet_toml).await?;
+                settings
+                    .run(&client, id, &ricochet_toml)
+                    .await
+                    .with_context(|| {
+                        let base_url = server_config.url.as_str().trim_end_matches('/');
+                        match deployment_id {
+                            Some(deployment_id) => format!(
+                                "Deployed as {base_url}/deployments/{deployment_id}, but the settings were not applied"
+                            ),
+                            None => format!(
+                                "Deployed {base_url}/{route}/{id}/overview, but the settings were not applied"
+                            ),
+                        }
+                    })?;
             }
 
             let follow = match after_upload {
