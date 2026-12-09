@@ -187,6 +187,7 @@ ricochet task settings update -f
 
 The bare `settings` command prints the diff between the local file and the deployed item.
 `update` applies it, prompting unless `-f` is given.
+A redeploy prints the same diff as a warning, and `ricochet deploy --update-settings` applies it after the upload without prompting.
 
 ## Manage environment variables
 
