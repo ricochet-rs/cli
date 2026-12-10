@@ -11,6 +11,7 @@ use std::{
 };
 
 use anyhow::{Context, Result, bail};
+use colored::Colorize;
 use ricochet_core::{
     content::{AccessType, Content, ContentItem, ContentType},
     language::{Language, LanguageConfig, Package},
@@ -18,7 +19,7 @@ use ricochet_core::{
 };
 use serde::{Deserialize, Serialize};
 
-use crate::commands::detect::find_files_by_extension;
+use crate::{commands::detect::find_files_by_extension, env_vars::parse_dotenv};
 
 /// Files a Posit bundle carries that a Ricochet deployment must not: deployment records, the
 /// retired packrat library, and `.Renviron`, whose values move to encrypted environment variables.
@@ -221,11 +222,13 @@ impl Manifest {
                 PathBuf::from(".")
             }
             ContentType::Shiny => bail!("The bundle has neither app.R nor ui.R and server.R"),
-            ContentType::Plumber => ["plumber.R", "entrypoint.R"]
+            ContentType::Plumber => named
                 .into_iter()
-                .map(PathBuf::from)
+                .chain(["plumber.R", "entrypoint.R"].map(PathBuf::from))
                 .find(|file| dir.join(file).exists())
-                .context("The bundle has neither plumber.R nor entrypoint.R")?,
+                .context(
+                    "The bundle names no entrypoint and has neither plumber.R nor entrypoint.R",
+                )?,
             ContentType::RmdShiny | ContentType::Rmd => only_file(named, dir, "Rmd")?,
             ContentType::QuartoRShiny | ContentType::QuartoR | ContentType::QuartoPy => {
                 only_file(named, dir, "qmd")?
@@ -359,14 +362,9 @@ fn renviron_names(dir: &Path) -> Result<Vec<String>> {
     }
     let contents = std::fs::read_to_string(&path)
         .with_context(|| format!("Failed to read {}", path.display()))?;
-    Ok(contents
-        .lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty() && !line.starts_with('#'))
-        .filter_map(|line| line.split_once('='))
-        .map(|(name, _)| name.trim().to_string())
-        .filter(|name| !name.is_empty())
-        .collect())
+    let mut names = parse_dotenv(&contents).into_keys().collect::<Vec<_>>();
+    names.sort();
+    Ok(names)
 }
 
 /// A Python project name derived from an item name, as `uv init --name` accepts it.
@@ -469,9 +467,32 @@ impl MigratedItem {
             shell_quote(&self.path.display().to_string())
         );
         for name in &self.env_vars {
-            command.push_str(&format!(" -e {name}"));
+            command.push_str(&format!(" -e {}", shell_quote(name)));
         }
         command
+    }
+
+    /// The human rendering: what was migrated, its warnings, and how to deploy it.
+    pub fn render(&self) -> String {
+        let content_type = toml::Value::try_from(self.content_type)
+            .ok()
+            .and_then(|value| value.as_str().map(ToString::to_string))
+            .unwrap_or_default();
+        let mut lines = vec![format!(
+            "{} Migrated {} as {content_type} ({}) into {}",
+            "✓".green(),
+            self.name.bold(),
+            self.entrypoint.display(),
+            self.path.display()
+        )];
+        for warning in &self.warnings {
+            lines.push(format!("  {} {warning}", "⚠".yellow()));
+        }
+        lines.push(format!(
+            "  Deploy it with: {}",
+            self.deploy_command().bright_cyan()
+        ));
+        lines.join("\n")
     }
 }
 
@@ -568,18 +589,41 @@ pub fn convert(dir: &Path, name: String, access_type: AccessType) -> Result<Migr
     })
 }
 
-/// Unpack a bundle archive into `dest`, which must not exist or be empty.
-pub fn extract(archive: &Path, dest: &Path) -> Result<PathBuf> {
+/// Unpack a bundle archive and convert it into `dest`, which must not exist or be empty.
+///
+/// The work happens in a staging directory beside `dest`, so a failed conversion leaves nothing
+/// behind and the same command can be run again.
+pub fn convert_archive(
+    archive: &Path,
+    dest: &Path,
+    name: String,
+    access_type: AccessType,
+) -> Result<MigratedItem> {
     if dest.exists() && std::fs::read_dir(dest)?.next().is_some() {
         bail!("{} already exists and is not empty", dest.display());
     }
-    std::fs::create_dir_all(dest)?;
+    let parent = match dest.parent() {
+        Some(parent) if !parent.as_os_str().is_empty() => parent,
+        _ => Path::new("."),
+    };
+    std::fs::create_dir_all(parent)?;
+    let staging = tempfile::Builder::new()
+        .prefix(".ricochet-migrate-")
+        .tempdir_in(parent)?;
     let file = std::fs::File::open(archive)
         .with_context(|| format!("Failed to open {}", archive.display()))?;
     tar::Archive::new(flate2::read::GzDecoder::new(file))
-        .unpack(dest)
+        .unpack(staging.path())
         .with_context(|| format!("Failed to unpack {}", archive.display()))?;
-    bundle_root(dest)
+    let root = bundle_root(staging.path())?;
+    let mut item = convert(&root, name, access_type)?;
+    if dest.exists() {
+        std::fs::remove_dir(dest)?;
+    }
+    std::fs::rename(&root, dest)
+        .with_context(|| format!("Failed to move the migrated bundle to {}", dest.display()))?;
+    item.path = dest.to_path_buf();
+    Ok(item)
 }
 
 /// The directory holding `manifest.json`: `dir` itself, or its only subdirectory when the archive wraps one.
@@ -653,13 +697,13 @@ mod tests {
         write(
             dir.path(),
             ".Renviron",
-            "# secrets\nDB_URL=postgres://x\n\nAPI_KEY = abc\n",
+            "# secrets\nDB_URL=postgres://x\n\nexport API_KEY=abc\n$(id)=x\n",
         );
 
         let item = convert(dir.path(), "sales".into(), AccessType::Private).expect("convert");
         assert_eq!(item.content_type, ContentType::Shiny);
         assert_eq!(item.entrypoint, PathBuf::from("app.R"));
-        assert_eq!(item.env_vars, vec!["DB_URL", "API_KEY"]);
+        assert_eq!(item.env_vars, vec!["API_KEY", "DB_URL"]);
         assert_eq!(item.warnings.len(), 1);
         assert!(item.warnings[0].contains("mine"));
 
@@ -729,6 +773,80 @@ mod tests {
         let item = convert(dir.path(), "report".into(), AccessType::Private).expect("convert");
         assert_eq!(item.content_type, ContentType::RmdShiny);
         assert_eq!(item.entrypoint, PathBuf::from("report.Rmd"));
+    }
+
+    #[test]
+    fn prefers_the_plumber_entrypoint_the_manifest_names() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        write(
+            dir.path(),
+            "manifest.json",
+            r#"{"platform": "4.4.0", "metadata": {"appmode": "api", "entrypoint": "service.R"}, "packages": {}}"#,
+        );
+        write(dir.path(), "service.R", "");
+        write(dir.path(), "plumber.R", "");
+
+        let item = convert(dir.path(), "api".into(), AccessType::Private).expect("convert");
+        assert_eq!(item.content_type, ContentType::Plumber);
+        assert_eq!(item.entrypoint, PathBuf::from("service.R"));
+    }
+
+    fn archive(dir: &Path, files: &[(&str, &str)]) -> PathBuf {
+        let path = dir.join("bundle.tar.gz");
+        let mut builder = tar::Builder::new(flate2::write::GzEncoder::new(
+            std::fs::File::create(&path).expect("create archive"),
+            flate2::Compression::default(),
+        ));
+        for (name, contents) in files {
+            let mut header = tar::Header::new_gnu();
+            header.set_size(contents.len() as u64);
+            header.set_mode(0o644);
+            header.set_cksum();
+            builder
+                .append_data(&mut header, name, contents.as_bytes())
+                .expect("append");
+        }
+        builder
+            .into_inner()
+            .expect("finish tar")
+            .finish()
+            .expect("finish gzip");
+        path
+    }
+
+    #[test]
+    fn a_failed_archive_conversion_leaves_nothing_behind() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let static_bundle = archive(
+            dir.path(),
+            &[("manifest.json", r#"{"metadata": {"appmode": "static"}}"#)],
+        );
+        let dest = dir.path().join("out").join("site");
+
+        convert_archive(&static_bundle, &dest, "site".into(), AccessType::Private)
+            .expect_err("static");
+        assert!(!dest.exists());
+        let leftovers = std::fs::read_dir(dir.path().join("out"))
+            .expect("out")
+            .count();
+        assert_eq!(leftovers, 0);
+    }
+
+    #[test]
+    fn converts_an_archive_into_place_after_a_failed_attempt() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let bundle = archive(
+            dir.path(),
+            &[("manifest.json", SHINY_MANIFEST), ("app.R", "")],
+        );
+        let dest = dir.path().join("sales");
+        std::fs::create_dir(&dest).expect("empty dest");
+
+        let item =
+            convert_archive(&bundle, &dest, "sales".into(), AccessType::Private).expect("convert");
+        assert_eq!(item.path, dest);
+        assert!(dest.join("_ricochet.toml").exists());
+        assert!(dest.join("renv.lock").exists());
     }
 
     #[test]

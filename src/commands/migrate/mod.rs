@@ -134,7 +134,11 @@ pub async fn pull(
     }
 
     format.print(&migration, || {
-        let mut lines = migration.migrated.iter().map(render).collect::<Vec<_>>();
+        let mut lines = migration
+            .migrated
+            .iter()
+            .map(MigratedItem::render)
+            .collect::<Vec<_>>();
         for failure in &migration.failed {
             lines.push(format!(
                 "{} {}: {}",
@@ -168,12 +172,16 @@ async fn pull_one(
         .context("The application has never been deployed, so it has no bundle")?;
     let archive = tempfile::Builder::new().suffix(".tar.gz").tempfile()?;
     client.download_bundle(bundle_id, archive.path()).await?;
-    let dir = bundle::extract(archive.path(), &out.join(&app.name))?;
     let access_type = access_type.unwrap_or(match app.visibility() {
         Some(Visibility::Public) => AccessType::External,
         _ => AccessType::Private,
     });
-    let mut item = bundle::convert(&dir, app.name.clone(), access_type)?;
+    let mut item = bundle::convert_archive(
+        archive.path(),
+        &out.join(&app.name),
+        app.name.clone(),
+        access_type,
+    )?;
     if app.visibility() == Some(Visibility::Private) {
         item.warnings.push(
             "The application was private on shinyapps.io. Invite its authorized users to the Ricochet instance and share the item with them"
@@ -191,54 +199,39 @@ pub fn convert(
     access_type: AccessType,
     format: OutputFormat,
 ) -> Result<()> {
-    let dir = if source.is_dir() {
+    let name_or_directory = |dir: &Path| -> Result<String> {
+        match &name {
+            Some(name) => Ok(name.clone()),
+            None => std::path::absolute(dir)?
+                .file_name()
+                .and_then(|file| file.to_str())
+                .map(ToString::to_string)
+                .context("Cannot derive an item name from the directory. Pass --name"),
+        }
+    };
+    let item = if source.is_dir() {
         if out.is_some() {
             bail!("--out applies to a bundle archive; a directory is converted in place");
         }
-        source.to_path_buf()
+        bundle::convert(source, name_or_directory(source)?, access_type)?
     } else {
-        let stem = source
-            .file_name()
-            .and_then(|file| file.to_str())
-            .map(|file| {
-                file.trim_end_matches(".gz")
-                    .trim_end_matches(".tar")
-                    .trim_end_matches(".tgz")
-            })
-            .filter(|stem| !stem.is_empty())
-            .context("Cannot derive a directory name from the bundle's file name. Pass --out")?;
-        bundle::extract(source, &out.unwrap_or_else(|| PathBuf::from(stem)))?
+        let dest = match out {
+            Some(out) => out,
+            None => source
+                .file_name()
+                .and_then(|file| file.to_str())
+                .map(|file| {
+                    file.trim_end_matches(".gz")
+                        .trim_end_matches(".tar")
+                        .trim_end_matches(".tgz")
+                })
+                .filter(|stem| !stem.is_empty())
+                .map(PathBuf::from)
+                .context(
+                    "Cannot derive a directory name from the bundle's file name. Pass --out",
+                )?,
+        };
+        bundle::convert_archive(source, &dest, name_or_directory(&dest)?, access_type)?
     };
-    let name = match name {
-        Some(name) => name,
-        None => std::path::absolute(&dir)?
-            .file_name()
-            .and_then(|file| file.to_str())
-            .map(ToString::to_string)
-            .context("Cannot derive an item name from the directory. Pass --name")?,
-    };
-    let item = bundle::convert(&dir, name, access_type)?;
-    format.print(&item, || Ok(render(&item)))
-}
-
-fn render(item: &MigratedItem) -> String {
-    let mut lines = vec![format!(
-        "{} Migrated {} as {} ({}) into {}",
-        "✓".green(),
-        item.name.bold(),
-        toml::Value::try_from(item.content_type)
-            .ok()
-            .and_then(|value| value.as_str().map(ToString::to_string))
-            .unwrap_or_default(),
-        item.entrypoint.display(),
-        item.path.display()
-    )];
-    for warning in &item.warnings {
-        lines.push(format!("  {} {warning}", "⚠".yellow()));
-    }
-    lines.push(format!(
-        "  Deploy it with: {}",
-        item.deploy_command().bright_cyan()
-    ));
-    lines.join("\n")
+    format.print(&item, || Ok(item.render()))
 }
