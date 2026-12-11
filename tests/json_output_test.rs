@@ -1903,3 +1903,57 @@ async fn log_writes_one_yaml_document_per_line() {
         ]
     );
 }
+
+#[tokio::test]
+async fn a_redeploy_warns_about_settings_it_does_not_apply() {
+    let cli = Cli::new().await;
+    let project = TempDir::new().expect("creating project");
+    write_project(project.path(), LOCAL_TOML);
+
+    let output = cli
+        .run(&["deploy", project.path().to_str().expect("project path")])
+        .await;
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    for expected in [
+        "content.name  remote-app → local-app",
+        "ricochet deploy --update-settings",
+        "ricochet app settings update",
+    ] {
+        assert!(
+            stderr.contains(expected),
+            "missing {expected:?} in {stderr}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_failed_settings_update_names_the_deployment_it_follows() {
+    let cli = Cli::new().await;
+    let mut server = Server::new_async().await;
+    server
+        .mock("GET", format!("/api/v0/content/{CONTENT_ID}/toml").as_str())
+        .with_status(500)
+        .create();
+    mock_api(&mut server);
+    cli.use_server(&server.url());
+    let project = TempDir::new().expect("creating project");
+    write_project(project.path(), LOCAL_TOML);
+
+    let output = cli
+        .run(&[
+            "deploy",
+            "--update-settings",
+            project.path().to_str().expect("project path"),
+        ])
+        .await;
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success(), "{stderr}");
+    assert!(
+        stderr.contains(&format!(
+            "Deployed as {}/deployments/{DEPLOYMENT_ID}, but the settings were not applied",
+            server.url()
+        )),
+        "{stderr}"
+    );
+}

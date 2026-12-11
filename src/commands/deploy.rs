@@ -4,6 +4,7 @@ use crate::{
     OutputFormat,
     client::{DeployProgress, RestoreProgress, RicochetClient},
     config::Config,
+    item::settings::SettingsSync,
 };
 use anyhow::{Context, Result, bail};
 use colored::Colorize;
@@ -184,6 +185,7 @@ pub async fn deploy(
     _description: Option<String>,
     env: Vec<String>,
     after_upload: AfterUpload,
+    settings: SettingsSync,
     format: OutputFormat,
     debug: bool,
 ) -> Result<()> {
@@ -241,7 +243,7 @@ pub async fn deploy(
         item: ricochet_toml,
         extra_root_files,
     } = LocalDeploy::read(&path, &toml_path)?;
-    let content_id = ricochet_toml.content.id;
+    let content_id = ricochet_toml.content.id.clone();
     let (label, route) = if ricochet_toml.content.content_type.is_task() {
         ("Task:", "tasks")
     } else {
@@ -299,6 +301,23 @@ pub async fn deploy(
                     "⚠".yellow(),
                     toml_path.display()
                 );
+            }
+
+            if let Some(id) = &content_id {
+                settings
+                    .run(&client, id, &ricochet_toml)
+                    .await
+                    .with_context(|| {
+                        let base_url = server_config.url.as_str().trim_end_matches('/');
+                        match deployment_id {
+                            Some(deployment_id) => format!(
+                                "Deployed as {base_url}/deployments/{deployment_id}, but the settings were not applied"
+                            ),
+                            None => format!(
+                                "Deployed {base_url}/{route}/{id}/overview, but the settings were not applied"
+                            ),
+                        }
+                    })?;
             }
 
             let follow = match after_upload {

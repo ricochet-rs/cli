@@ -490,6 +490,59 @@ pub async fn update(
     })
 }
 
+/// What a redeploy does with the settings in its `_ricochet.toml`, which the server ignores on upload.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum SettingsSync {
+    /// Report settings that differ from the deployed item, leaving it unchanged.
+    Warn,
+    /// Apply settings that differ from the deployed item.
+    Apply,
+}
+
+impl SettingsSync {
+    /// Compare the redeployed item `id` against `local`, then warn about or apply the differences.
+    pub async fn run(self, client: &RicochetClient, id: &str, local: &ContentItem) -> Result<()> {
+        let diffed = diff_against_remote(client, id, local).await;
+        let (changes, patch) = match (self, diffed) {
+            (_, Ok(diff)) => diff,
+            (Self::Warn, Err(e)) => {
+                tracing::debug!(error = %e, "could not compare local settings with the server");
+                return Ok(());
+            }
+            (Self::Apply, Err(e)) => {
+                return Err(e.context("Could not read the item's settings"));
+            }
+        };
+        if changes.is_empty() {
+            return Ok(());
+        }
+
+        let listed = format_changes(id, &local.content.name, &changes);
+        match self {
+            Self::Warn => {
+                let kind = if local.content.content_type.is_task() {
+                    "task"
+                } else {
+                    "app"
+                };
+                eprintln!(
+                    "\n{listed}\n\n  A redeploy does not apply these. Run {} or {} to apply them.",
+                    "ricochet deploy --update-settings".bright_cyan(),
+                    format!("ricochet {kind} settings update").bright_cyan()
+                );
+            }
+            Self::Apply => {
+                client
+                    .update_settings(id, &patch)
+                    .await
+                    .context("Could not apply the settings")?;
+                eprintln!("\n{listed}\n\n{} Settings updated", "✓".green().bold());
+            }
+        }
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
