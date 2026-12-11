@@ -65,7 +65,7 @@ ulid = "3.0"
 unicode-icons = "2.0"
 url = { version = "2.5", features = ["serde"] }
 urlencoding = "2.1"
-walkdir = "2.5"
+walkdir = "3.0"
 webbrowser = "1.0"
 
 [dev-dependencies]
