@@ -8,7 +8,6 @@ fmt:
     cargo fmt --all
 
 check:
-    cargo check --all-features --workspace
     cargo fmt --all -- --check
     cargo clippy --all-targets --all-features -- -D warnings
     just docs-check
@@ -87,9 +86,6 @@ build-static target="all":
             fi
         fi
     fi
-
-    # Use SQLx offline mode to avoid needing database during build
-    export SQLX_OFFLINE=true
 
     # Determine which profile to use
     # Use "release" if CI_COMMIT_TAG is set (tagged release), otherwise use "testing"

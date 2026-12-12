@@ -386,11 +386,13 @@ mod tests {
     use super::*;
     use std::env;
 
-    fn cleanup_env() {
+    fn cleanup_env() -> std::sync::MutexGuard<'static, ()> {
+        let guard = crate::env_lock();
         unsafe {
             env::remove_var("RICOCHET_SERVER");
             env::remove_var("RICOCHET_API_KEY");
         }
+        guard
     }
 
     fn create_test_config() -> Config {
@@ -460,7 +462,6 @@ mod tests {
 
     #[test]
     fn test_add_server_new() {
-        cleanup_env();
         let mut config = Config::default();
         let url = Url::parse("https://new.server.com").unwrap();
 
@@ -474,7 +475,6 @@ mod tests {
 
     #[test]
     fn test_add_server_sets_default_when_none() {
-        cleanup_env();
         let mut config = Config {
             server: None,
             api_key: None,
@@ -492,7 +492,6 @@ mod tests {
 
     #[test]
     fn test_add_server_preserves_existing_default() {
-        cleanup_env();
         let mut config = create_test_config();
         let original_default = config.default_server.clone();
 
@@ -504,7 +503,6 @@ mod tests {
 
     #[test]
     fn test_add_server_overwrites_existing() {
-        cleanup_env();
         let mut config = create_test_config();
         let new_url = Url::parse("https://new-prod.ricochet.com").unwrap();
 
@@ -523,7 +521,6 @@ mod tests {
 
     #[test]
     fn test_remove_server_success() {
-        cleanup_env();
         let mut config = create_test_config();
 
         let result = config.remove_server("staging");
@@ -535,7 +532,6 @@ mod tests {
 
     #[test]
     fn test_remove_server_default() {
-        cleanup_env();
         let mut config = create_test_config();
 
         let result = config.remove_server("prod");
@@ -548,7 +544,6 @@ mod tests {
 
     #[test]
     fn test_remove_server_not_found() {
-        cleanup_env();
         let mut config = create_test_config();
 
         let result = config.remove_server("nonexistent");
@@ -561,7 +556,6 @@ mod tests {
 
     #[test]
     fn test_set_default_server_success() {
-        cleanup_env();
         let mut config = create_test_config();
 
         let result = config.set_default_server("staging");
@@ -572,7 +566,6 @@ mod tests {
 
     #[test]
     fn test_set_default_server_not_found() {
-        cleanup_env();
         let mut config = create_test_config();
 
         let result = config.set_default_server("nonexistent");
@@ -585,7 +578,6 @@ mod tests {
 
     #[test]
     fn test_list_servers() {
-        cleanup_env();
         let config = create_test_config();
 
         let servers = config.list_servers();
@@ -599,7 +591,6 @@ mod tests {
 
     #[test]
     fn test_list_servers_empty() {
-        cleanup_env();
         let config = Config {
             server: None,
             api_key: None,
@@ -618,7 +609,7 @@ mod tests {
 
     #[test]
     fn test_resolve_default_server() {
-        cleanup_env();
+        let _env = cleanup_env();
         let config = create_test_config();
 
         let result = config.resolve_server(None);
@@ -631,7 +622,7 @@ mod tests {
 
     #[test]
     fn test_resolve_default_server_fallback_to_first() {
-        cleanup_env();
+        let _env = cleanup_env();
         let mut config = create_test_config();
         config.default_server = None;
 
@@ -643,7 +634,7 @@ mod tests {
 
     #[test]
     fn test_resolve_default_server_no_servers() {
-        cleanup_env();
+        let _env = cleanup_env();
         let config = Config {
             server: None,
             api_key: None,
@@ -666,7 +657,7 @@ mod tests {
 
     #[test]
     fn test_resolve_server_by_name() {
-        cleanup_env();
+        let _env = cleanup_env();
         let config = create_test_config();
 
         let result = config.resolve_server(Some("staging"));
@@ -679,7 +670,7 @@ mod tests {
 
     #[test]
     fn test_resolve_server_by_url_matching() {
-        cleanup_env();
+        let _env = cleanup_env();
         let config = create_test_config();
 
         let result = config.resolve_server(Some("https://prod.ricochet.com"));
@@ -693,7 +684,7 @@ mod tests {
 
     #[test]
     fn test_resolve_server_by_url_new() {
-        cleanup_env();
+        let _env = cleanup_env();
         let config = create_test_config();
 
         let result = config.resolve_server(Some("https://new.server.com"));
@@ -705,20 +696,8 @@ mod tests {
     }
 
     #[test]
-    fn test_resolve_server_default() {
-        cleanup_env();
-        let config = create_test_config();
-
-        let result = config.resolve_server(None);
-
-        assert!(result.is_ok());
-        let server = result.unwrap();
-        assert_eq!(server.url.as_str(), "https://prod.ricochet.com/");
-    }
-
-    #[test]
     fn test_resolve_server_not_found() {
-        cleanup_env();
+        let _env = cleanup_env();
         let config = create_test_config();
 
         let result = config.resolve_server(Some("nonexistent"));
@@ -730,13 +709,12 @@ mod tests {
     }
 
     // Note: env var override tests (RICOCHET_SERVER, RICOCHET_API_KEY) are in
-    // tests/server_test.rs to avoid race conditions between unit and integration tests.
+    // integration tests to avoid race conditions with unit tests.
 
     // ==================== legacy migration tests ====================
 
     #[test]
     fn test_migrate_legacy_config() {
-        cleanup_env();
         let mut config = Config {
             server: Some(Url::parse("https://legacy.server.com").unwrap()),
             api_key: Some("rico_legacy_key".to_string()),
@@ -759,7 +737,6 @@ mod tests {
 
     #[test]
     fn test_migrate_legacy_config_no_api_key() {
-        cleanup_env();
         let mut config = Config {
             server: Some(Url::parse("https://legacy.server.com").unwrap()),
             api_key: None,
@@ -779,7 +756,7 @@ mod tests {
 
     #[test]
     fn test_server_url_compat() {
-        cleanup_env();
+        let _env = cleanup_env();
         let config = create_test_config();
 
         let result = config.server_url();
@@ -790,7 +767,7 @@ mod tests {
 
     #[test]
     fn test_api_key_compat() {
-        cleanup_env();
+        let _env = cleanup_env();
         let config = create_test_config();
 
         let result = config.api_key();
@@ -801,7 +778,7 @@ mod tests {
 
     #[test]
     fn test_api_key_compat_no_key() {
-        cleanup_env();
+        let _env = cleanup_env();
         let mut config = create_test_config();
         config.default_server = Some("local".to_string()); // local has no api_key
 
@@ -820,7 +797,6 @@ mod tests {
 
     #[test]
     fn test_config_for_test() {
-        cleanup_env();
         let url = Url::parse("https://test.example.com").unwrap();
         let config = Config::for_test(url.clone(), Some("rico_test".to_string()));
 
@@ -835,7 +811,6 @@ mod tests {
 
     #[test]
     fn test_default_server() {
-        cleanup_env();
         let config = create_test_config();
 
         assert_eq!(config.default_server(), Some("prod"));
@@ -843,7 +818,6 @@ mod tests {
 
     #[test]
     fn test_default_server_none() {
-        cleanup_env();
         let config = Config {
             server: None,
             api_key: None,

@@ -6,7 +6,7 @@
 use mockito::{Matcher, Server, ServerGuard};
 use serde::Deserialize;
 use serde_json::json;
-use std::path::Path;
+use std::{path::Path, sync::OnceLock};
 use tempfile::TempDir;
 
 const CONTENT_ID: &str = "01K66JV2Q123456789ABCDEF";
@@ -468,24 +468,64 @@ fn deployment() -> serde_json::Value {
     })
 }
 
+/// Shared read-only mock server for tests that do not rely on hit-counted responses.
+fn shared_server_url() -> &'static str {
+    static SERVER: OnceLock<(ServerGuard, String)> = OnceLock::new();
+    &SERVER
+        .get_or_init(|| {
+            // Spawn outside any tokio runtime so `Server::new()` does not nest runtimes.
+            std::thread::spawn(|| {
+                let mut server = Server::new();
+                mock_api(&mut server);
+                let url = server.url();
+                (server, url)
+            })
+            .join()
+            .expect("start shared mockito server")
+        })
+        .1
+}
+
 /// A mock server plus the throwaway home directory the CLI stores its config in.
 struct Cli {
-    /// Held so the mock server outlives the commands under test.
-    _server: ServerGuard,
+    /// Held when a test needs its own stateful mock server.
+    _server: Option<ServerGuard>,
     home: TempDir,
 }
 
 impl Cli {
     async fn new() -> Self {
-        let mut server = Server::new_async().await;
-        mock_api(&mut server);
-
         let cli = Self {
             home: TempDir::new().expect("creating a temporary home"),
-            _server: server,
+            _server: None,
         };
-        cli.use_server(&cli._server.url());
+        cli.use_server(shared_server_url());
         cli
+    }
+
+    /// Start a dedicated mock server for tests that depend on hit-counted or custom responses.
+    async fn isolated() -> Self {
+        let mut server = Server::new_async().await;
+        mock_api(&mut server);
+        let url = server.url();
+        let cli = Self {
+            home: TempDir::new().expect("creating a temporary home"),
+            _server: Some(server),
+        };
+        cli.use_server(&url);
+        cli
+    }
+
+    fn server_url(&self) -> String {
+        self._server
+            .as_ref()
+            .map_or_else(|| shared_server_url().to_string(), |server| server.url())
+    }
+
+    fn server_mut(&mut self) -> &mut ServerGuard {
+        self._server
+            .as_mut()
+            .expect("Cli::isolated() required to mutate mocks")
     }
 
     /// Make the server at `url` the default for every later command.
@@ -510,6 +550,7 @@ impl Cli {
             .env_remove("RICOCHET_API_KEY")
             .env_remove("RUST_LOG")
             .env("RICOCHET_NO_UPDATE_CHECK", "1")
+            .env("RICOCHET_POLL_INTERVAL_MS", "5")
             .env("NO_COLOR", "1")
             .output()
             .await
@@ -527,6 +568,7 @@ impl Cli {
             .env_remove("RICOCHET_API_KEY")
             .env_remove("RUST_LOG")
             .env("RICOCHET_NO_UPDATE_CHECK", "1")
+            .env("RICOCHET_POLL_INTERVAL_MS", "5")
             .env("NO_COLOR", "1")
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())
@@ -629,9 +671,9 @@ fn write_project(dir: &Path, toml: &str) {
 
 #[tokio::test]
 async fn list_all_preserves_owner_in_each_output_format() {
-    let mut cli = Cli::new().await;
+    let mut cli = Cli::isolated().await;
     let listing = cli
-        ._server
+        .server_mut()
         .mock("GET", "/api/v0/user/items")
         .match_query(Matcher::UrlEncoded("scope".into(), "all".into()))
         .with_status(200)
@@ -908,7 +950,7 @@ packages = "renv.lock"
 
 #[tokio::test]
 async fn task_invoke_wait_writes_the_finished_run_alone() {
-    let cli = Cli::new().await;
+    let cli = Cli::isolated().await;
     let payload = cli.json(&["task", "invoke", CONTENT_ID, "--wait"]).await;
     assert_eq!(payload["id"], INVOCATION_ID);
     assert_eq!(payload["status"], "success");
@@ -933,7 +975,7 @@ async fn task_invoke_wait_fails_when_the_run_fails() {
 
 #[tokio::test]
 async fn task_invoke_wait_retries_a_server_fault() {
-    let cli = Cli::new().await;
+    let cli = Cli::isolated().await;
     let payload = cli.json(&["task", "invoke", FLAKY_TASK_ID, "--wait"]).await;
     assert_eq!(payload["status"], "success");
 }
@@ -1299,7 +1341,7 @@ async fn deploy_names_new_and_updated_apps_and_tasks() {
                 )),
                 "{stderr}"
             );
-            let base_url = cli._server.url();
+            let base_url = cli.server_url();
             assert_eq!(
                 String::from_utf8_lossy(&output.stdout),
                 format!(

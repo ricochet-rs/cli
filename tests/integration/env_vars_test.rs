@@ -1,38 +1,9 @@
+use crate::common::{TEST_PUB_PEM, mock_valid_key, test_config};
 use mockito::{Matcher, Server};
 use ricochet_cli::OutputFormat;
 use serde_json::json;
-use url::Url;
 
 const CONTENT_ID: &str = "01K66JV2Q123456789ABCDEF";
-
-// Test-only RSA public key, used to serve /api/v0/public-key so `set`/`replace`
-// can complete their encrypt-then-send flow. See src/crypto.rs for the tests
-// that verify encryption/decryption actually round-trips.
-const TEST_PUB_PEM: &str = "-----BEGIN RSA PUBLIC KEY-----
-MIIBCgKCAQEAr1XuDE4bFt7TnYqAtiRQ9RvC2sG3s8N8zUsCvhM+mZD7mGTN47bk
-vYxKvp5ShVnM/6XZeCfRQA2TKXnf6dWsRgcZcBMufKHfN9VLNxawLMKHddceHlLA
-rFTwsPE9rU9p5p5uA6zhUnZk/skzWumqZw9WK7Lztbh6fhX9UMYXvaBzCFF1nfTM
-kGl7YkRcwfL4p+1oa7uGFYaRxvBKv6q9/hm7W9Em7H0g4+icc85wkvlzJrghKakp
-5wDkaY8XmSGSiOZr0U8/fPBC4SASPuT5Hy17zZwu7SEYW31JYnRvFoo8bF8N3QxT
-WigXLNxbQJjhAq7Y6mU8h7yF2zWMbFGMqwIDAQAB
------END RSA PUBLIC KEY-----
-";
-
-fn test_config(server: &Server) -> ricochet_cli::config::Config {
-    ricochet_cli::config::Config::for_test(
-        Url::parse(&server.url()).unwrap(),
-        Some("test_api_key".to_string()),
-    )
-}
-
-// Every command runs a preflight check against this endpoint before doing
-// anything else.
-fn mock_valid_key(server: &mut Server) -> mockito::Mock {
-    server
-        .mock("GET", "/api/v0/check_key")
-        .with_status(200)
-        .create()
-}
 
 // --- get ---
 

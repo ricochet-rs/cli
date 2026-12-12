@@ -57,9 +57,48 @@ pub fn encrypt_env_vars(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use getrandom::SysRng;
-    use rsa::PrivateKey;
-    use rsa::pkcs1::EncodeRsaPublicKey;
+    use rsa::{
+        PrivateKey,
+        pkcs1::{DecodeRsaPrivateKey, EncodeRsaPublicKey},
+    };
+    use std::sync::OnceLock;
+
+    // Test-only 2048-bit RSA keypair so crypto tests avoid live prime generation.
+    const TEST_PRIV_PEM: &str = "-----BEGIN RSA PRIVATE KEY-----
+MIIEogIBAAKCAQEAuxhBDQBKW5mzLR1vENCB2F/2UaUDDgRx2OqusHcLCAmm63Nn
+HxOxDp5GpWZpAPCpUqfyA2V6GGRUFqGg2wtZC9cJPjWxJh1W+a1ebFbANmn046W6
+PgcB7uWi1Jy0VjbD+JCISyu9M7g+wNb5CxYzv/mZ65sXmCECpWG8hfAu8ZDdZJ6F
+oiVVZxXznGe8Rr7zBZUoX94eDucuHrqTbf9i6nG/zDZSstfwx0GSK2+aHNCLKgrJ
+BLTaj+StTnngFvRltxfbf10ZKOM9lEEdWTp6aUSpqu4IEWmg1LxlHYtaiXbQmdH5
+qrTt/JzehzBHfF9aV57u59gJLrcJJD5lVviLUwIDAQABAoIBAFPraSI/wxqbMndG
+AI92Nweq431zmo8rBzXY7kpQ2y3bxndN6C9UUdLQw7dk3CyDxi9BDZjgZ4eRWPZd
+wRz/Vg2tgoPY6YDDIEQVs4i80LKXjDSgHY287u0NK6BaObmCDxzrF3dAQzlzpxIw
+WrzSVJwDhTrc8hRWmi08Tad2OFg5cRMeSri6vU1PiJzZwzZkAT9VlGO1rbut1+Jp
+2vGklL1ZfTL1zrSYS4LONc8OyHxpJxq5f3FxGwVluzdOPOZU/fFKraxHEU+4T3vV
+bdS08EX1v31RH6ecqGhyFFAZ84xMWfPiTxYgS7RDf1FjY/N0BX4tUusIO8B+itmc
+2/LlZCECgYEA8SdpvXQRQQCV30E3tPv4vvu+HcODMZsmN22YEyAl+wsFEQe798fh
+esfDn4StFHsV7aMxyXEK8j5rhz4oSAZDaiYtYJu/U9FofviQNLc5us87e5avRh1L
+2GVl3PN5s8RhmrFZun4bnu/JGoLw/XRZkhsW8M3fHHEgRQDjiQMWMs0CgYEAxpze
+IdFwuOOnbQq70cjh71C9IHnH+nqM2tJr670UmpwsmXrGxJXV47wtKTEDdTJiEeAo
+k6Imb/o9nGNaF4UyZB6wCVZSBsWT5vIJytSg3/kDLQHhxoKxIijPnFCKoqPIIv2l
+nEiTlHiCFP/eiqjjq7j4kZaeQr21UmbMISDW9p8CgYAbj4eUMWmvZiO6yjdVpd59
+5UOLH0clKjgp6YqR1QDCOjYwBhRDc0Kfx6jh2EX3q0GMUTRlc1fu65dac44i/SRD
+Q224NtSc/bfVmw7QF4ivgvOnYkdR2hNK/fuwTts/4lfNWCuLFtKNTZZMQ17LeLqr
+6hCrILw5AezQNhPLGuE0mQKBgB3mO6KHrxqGWwwVU5UPUsP+OZqL+skAbff7OXfx
+rQphfG1WiFnL3Lk9+OZ8lHKuNQlP34vqGzM8Ts4ePs/Po3hjDkk5j3upfsyDn2nD
+fLx69jluURjbT+M+lZKIpXY6hcSOvsG6Q01UnvCeXFgveKa/X9w6+nQ9rvBKvWw3
+T2UtAoGALsMrQ5M4OugpVSaLqgo1ojovPXd670EFs1iu7+VeTFRIYb0c2wNjPWvk
+mxV6Te5GgIznpYRYS4WJlOq/b68XgmY/bq4eOF1Tgw/8cnpc2mMS4razIIq0Nlzk
+aZ+fbUOR9CMXOi4qwBvFni8kRWX/9KuSmsS7xDq4NgEm17AS8YQ=
+-----END RSA PRIVATE KEY-----
+";
+
+    fn test_private_key() -> &'static PrivateKey {
+        static KEY: OnceLock<PrivateKey> = OnceLock::new();
+        KEY.get_or_init(|| {
+            PrivateKey::from_pkcs1_pem(TEST_PRIV_PEM).expect("parse test RSA private key")
+        })
+    }
 
     #[test]
     fn parse_rejects_garbage() {
@@ -68,8 +107,7 @@ mod tests {
 
     #[test]
     fn encrypt_round_trips_through_private_key() {
-        // Generate a keypair in-test and serialize the public half to PKCS#1 PEM.
-        let priv_key = PrivateKey::new(&mut SysRng, 2048).unwrap();
+        let priv_key = test_private_key();
         let pub_key = priv_key.to_public_key();
         let pem = pub_key.to_pkcs1_pem(rsa::pkcs8::LineEnding::LF).unwrap();
 
@@ -98,8 +136,7 @@ mod tests {
 
     #[test]
     fn oversized_value_names_the_variable_and_the_limit() {
-        let priv_key = PrivateKey::new(&mut SysRng, 2048).unwrap();
-        let pub_key = priv_key.to_public_key();
+        let pub_key = test_private_key().to_public_key();
         let max_len = max_plaintext_len(&pub_key);
         assert_eq!(max_len, 190);
 

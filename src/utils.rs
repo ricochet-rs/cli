@@ -63,6 +63,39 @@ fn glob_set<'a>(patterns: impl IntoIterator<Item = &'a str>) -> Result<GlobSet> 
     Ok(builder.build()?)
 }
 
+fn is_always_excluded(path: &Path) -> bool {
+    let mut components = path.components().filter_map(|c| c.as_os_str().to_str());
+    let Some(first) = components.next() else {
+        return false;
+    };
+    if matches!(
+        first,
+        ".venv" | ".renv" | "__pycache__" | ".ipynb_checkpoints"
+    ) {
+        return true;
+    }
+    components.any(|name| matches!(name, "__pycache__" | ".ipynb_checkpoints"))
+}
+
+fn is_always_excluded_entry(entry: &walkdir::DirEntry) -> bool {
+    let depth = entry.depth();
+    if depth == 0 {
+        return false;
+    }
+    let Some(name) = entry.file_name().to_str() else {
+        return false;
+    };
+    if depth == 1 && matches!(name, ".venv" | ".renv") {
+        return true;
+    }
+    matches!(name, "__pycache__" | ".ipynb_checkpoints")
+}
+
+fn is_bundle_file(entry: &walkdir::DirEntry) -> bool {
+    let file_type = entry.file_type();
+    file_type.is_file() || (file_type.is_symlink() && entry.path().is_file())
+}
+
 /// Classify every file under `dir` against the bundle rules, lazily as the walk proceeds.
 ///
 /// Logic:
@@ -75,32 +108,18 @@ pub fn classify_bundle(
     include: Option<Vec<String>>,
     exclude: Option<Vec<String>>,
 ) -> Result<impl Iterator<Item = BundleCandidate> + '_> {
-    // prevent including virtual environments, renv caches, Python bytecode caches and Jupyter autosaves
-    // __pycache__ and .ipynb_checkpoints can appear at any nesting level, so match them recursively
-    let blacklist = glob_set([
-        ".venv",
-        ".venv/**",
-        ".renv",
-        ".renv/**",
-        "__pycache__",
-        "__pycache__/**",
-        "**/__pycache__",
-        "**/__pycache__/**",
-        ".ipynb_checkpoints",
-        ".ipynb_checkpoints/**",
-        "**/.ipynb_checkpoints",
-        "**/.ipynb_checkpoints/**",
-    ])?;
     let include_matcher = include
         .map(|patterns| glob_set(patterns.iter().map(String::as_str)))
         .transpose()?;
     let exclude = exclude.unwrap_or_default();
-    let exclude_matcher = glob_set(exclude.iter().map(String::as_str))?;
+    let exclude_matcher = (!exclude.is_empty())
+        .then(|| glob_set(exclude.iter().map(String::as_str)))
+        .transpose()?;
 
     Ok(walkdir::WalkDir::new(dir)
         .into_iter()
         .filter_map(|e| e.ok())
-        .filter(|e| e.path().is_file())
+        .filter(is_bundle_file)
         .map(move |entry| {
             let path = entry
                 .path()
@@ -108,7 +127,7 @@ pub fn classify_bundle(
                 .unwrap_or(entry.path())
                 .to_path_buf();
 
-            let exclusion = if blacklist.is_match(&path) {
+            let exclusion = if is_always_excluded(&path) {
                 Some(Exclusion::AlwaysExcluded)
             } else if include_matcher
                 .as_ref()
@@ -116,11 +135,13 @@ pub fn classify_bundle(
             {
                 Some(Exclusion::NotIncluded)
             } else {
-                exclude_matcher
-                    .matches(&path)
-                    .first()
-                    .and_then(|&index| exclude.get(index))
-                    .map(|pattern| Exclusion::Pattern(pattern.clone()))
+                exclude_matcher.as_ref().and_then(|matcher| {
+                    matcher
+                        .matches(&path)
+                        .first()
+                        .and_then(|&index| exclude.get(index))
+                        .map(|pattern| Exclusion::Pattern(pattern.clone()))
+                })
             };
 
             BundleCandidate { path, exclusion }
@@ -133,10 +154,39 @@ pub fn prepare_bundle(
     include: Option<Vec<String>>,
     exclude: Option<Vec<String>>,
 ) -> Result<Vec<PathBuf>> {
-    Ok(classify_bundle(dir, include, exclude)?
-        .filter(|candidate| candidate.exclusion.is_none())
-        .map(|candidate| dir.join(candidate.path))
-        .collect())
+    let include_matcher = include
+        .map(|patterns| glob_set(patterns.iter().map(String::as_str)))
+        .transpose()?;
+    let exclude = exclude.unwrap_or_default();
+    let exclude_matcher = (!exclude.is_empty())
+        .then(|| glob_set(exclude.iter().map(String::as_str)))
+        .transpose()?;
+
+    // Prune always-excluded directories so real deploys do not walk `.venv` or `.renv`.
+    let files = walkdir::WalkDir::new(dir)
+        .into_iter()
+        .filter_entry(|entry| !is_always_excluded_entry(entry))
+        .filter_map(|entry| entry.ok())
+        .filter(is_bundle_file)
+        .filter_map(|entry| {
+            let rel = entry.path().strip_prefix(dir).unwrap_or(entry.path());
+            if include_matcher
+                .as_ref()
+                .is_some_and(|matcher| !matcher.is_match(rel))
+            {
+                return None;
+            }
+            if exclude_matcher
+                .as_ref()
+                .is_some_and(|matcher| matcher.is_match(rel))
+            {
+                return None;
+            }
+            Some(entry.into_path())
+        })
+        .collect::<Vec<_>>();
+
+    Ok(files)
 }
 
 /// Write the bundle for `dir` to `output` and return the number of files it holds.
@@ -182,11 +232,6 @@ pub fn create_bundle(
 
     // Add files to tar (directories will be created automatically)
     for path in files_to_bundle {
-        // Only add files, skip directories
-        if !path.is_file() {
-            continue;
-        }
-
         let relative_path = path.strip_prefix(dir).unwrap_or(&path);
 
         // Skip empty paths (root directory)
@@ -622,5 +667,51 @@ mod tests {
 
         // Verify app.R is included (matches **/*.R pattern)
         assert!(relative_paths.contains(&"app.R".to_string()));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn test_bundle_includes_symlinked_files() {
+        use std::os::unix::fs::symlink;
+
+        let shared_dir = tempdir().unwrap();
+        let target_file = shared_dir.path().join("shared.R");
+        fs::write(&target_file, "x <- 1").unwrap();
+        let target_subdir = shared_dir.path().join("subdir");
+        fs::create_dir(&target_subdir).unwrap();
+
+        let project_dir = tempdir().unwrap();
+        let dir_path = project_dir.path();
+        fs::write(dir_path.join("app.R"), "library(shiny)").unwrap();
+        symlink(&target_file, dir_path.join("linked.R")).unwrap();
+        symlink(&target_subdir, dir_path.join("linked_dir")).unwrap();
+        symlink(
+            shared_dir.path().join("missing.R"),
+            dir_path.join("broken.R"),
+        )
+        .unwrap();
+
+        let prepared = prepare_bundle(dir_path, None, None)
+            .unwrap()
+            .into_iter()
+            .map(|p| {
+                p.strip_prefix(dir_path)
+                    .unwrap()
+                    .to_string_lossy()
+                    .into_owned()
+            })
+            .collect::<Vec<_>>();
+        assert!(prepared.contains(&"app.R".to_string()));
+        assert!(prepared.contains(&"linked.R".to_string()));
+        assert!(!prepared.contains(&"linked_dir".to_string()));
+        assert!(!prepared.contains(&"broken.R".to_string()));
+
+        let classified = classify_bundle(dir_path, None, None)
+            .unwrap()
+            .map(|c| (c.path.to_string_lossy().into_owned(), c.exclusion))
+            .collect::<Vec<_>>();
+        assert!(classified.contains(&("linked.R".to_string(), None)));
+        assert!(!classified.iter().any(|(p, _)| p == "linked_dir"));
+        assert!(!classified.iter().any(|(p, _)| p == "broken.R"));
     }
 }

@@ -55,7 +55,6 @@ steps:
     image: reg.ricochet.rs/docker.io/library/rust:1.100
     depends_on: cache
     environment:
-      SQLX_OFFLINE: true
       CARGO_HOME: ${CI_WORKSPACE}/.cache/cargo
       GITHUB_TOKEN:
         from_secret: ricochet_bot_token
@@ -76,6 +75,7 @@ steps:
     depends_on: cache
     environment:
       CARGO_HOME: ${CI_WORKSPACE}/.cache/cargo
+      RICOCHET_NO_UPDATE_CHECK: '1'
       GITHUB_TOKEN:
         from_secret: ricochet_bot_token
     commands:

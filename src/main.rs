@@ -590,6 +590,22 @@ async fn main() -> Result<()> {
         config.configure_first_server()?;
     }
 
+    let check_updates = !matches!(
+        cli.command,
+        None | Some(
+            Commands::Lsp
+                | Commands::Mcp
+                | Commands::SelfUpdate { .. }
+                | Commands::Self_ { .. }
+                | Commands::GenerateDocs
+        )
+    );
+    let update_handle = if check_updates {
+        update::UpdateCache::trigger_background_check(&config)
+    } else {
+        None
+    };
+
     // Execute command
     match cli.command {
         Some(Commands::Login {
@@ -1108,16 +1124,16 @@ async fn main() -> Result<()> {
         }
     }
 
-    // Background update check and notification.
-    // Skipped for Homebrew installs, when RICOCHET_NO_UPDATE_CHECK is set,
-    // or when skip_update_check is set in config (auto-set after repeated failures).
-    if let Some(cache) = update::UpdateCache::load() {
-        cache.maybe_notify(&config);
-    }
-    if let Some(handle) = update::UpdateCache::trigger_background_check(&config) {
-        // Give the background check a short window to complete before exiting.
-        // If it doesn't finish in time, the cache will be written on the next run.
-        let _ = tokio::time::timeout(std::time::Duration::from_secs(5), handle).await;
+    if check_updates {
+        if let Some(cache) = update::UpdateCache::load() {
+            cache.maybe_notify(&config);
+        }
+        if let Some(handle) = update_handle
+            && let Ok(Ok(update::UpdateCheckOutcome::DisableChecks(failures))) =
+                tokio::time::timeout(std::time::Duration::from_millis(250), handle).await
+        {
+            config.disable_update_checks(failures);
+        }
     }
 
     Ok(())
