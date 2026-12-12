@@ -47,23 +47,60 @@ fn verify_server_yml(dir: &Path, entrypoint: &Path) -> Result<()> {
 }
 
 /// Record the ID the server assigned to a new content item in its `_ricochet.toml`.
-fn write_content_id(toml_path: &std::path::Path, id: &str) -> Result<()> {
-    use regex::Regex;
-
+fn write_content_id(toml_path: &Path, id: &str) -> Result<()> {
     let original = std::fs::read_to_string(toml_path)?;
-    let updated = if original.contains("id =") {
-        Regex::new(r#"(?m)^(\s*)id\s*=\s*.*$"#)?
-            .replace(&original, format!("${{1}}id = \"{id}\""))
-            .to_string()
-    } else {
-        // FIXME: use toml-edit here
-        Regex::new(r#"(?m)^\[content\]$"#)?
-            .replace(&original, format!("[content]\nid = \"{id}\""))
-            .to_string()
-    };
-
+    let updated = set_content_id_in_toml(&original, id);
     std::fs::write(toml_path, updated)?;
     Ok(())
+}
+
+fn set_content_id_in_toml(original: &str, id: &str) -> String {
+    let mut out = String::with_capacity(original.len() + id.len() + 12);
+    let mut replaced = false;
+    let has_id_line = original.lines().any(|line| {
+        line.trim_start()
+            .strip_prefix("id")
+            .is_some_and(|rest| rest.trim_start().starts_with('='))
+    });
+
+    for chunk in original.split_inclusive('\n') {
+        let (line, ending) = match chunk.strip_suffix("\r\n") {
+            Some(stripped) => (stripped, "\r\n"),
+            None => match chunk.strip_suffix('\n') {
+                Some(stripped) => (stripped, "\n"),
+                None => (chunk, ""),
+            },
+        };
+
+        if !replaced && has_id_line {
+            let trimmed = line.trim_start();
+            if let Some(rest) = trimmed.strip_prefix("id")
+                && rest.trim_start().starts_with('=')
+            {
+                let indent = &line[..line.len() - trimmed.len()];
+                out.push_str(indent);
+                out.push_str("id = \"");
+                out.push_str(id);
+                out.push('"');
+                out.push_str(ending);
+                replaced = true;
+                continue;
+            }
+        } else if !replaced && !has_id_line && line == "[content]" {
+            out.push_str("[content]");
+            out.push_str(if ending.is_empty() { "\n" } else { ending });
+            out.push_str("id = \"");
+            out.push_str(id);
+            out.push('"');
+            out.push_str(ending);
+            replaced = true;
+            continue;
+        }
+
+        out.push_str(chunk);
+    }
+
+    out
 }
 
 /// What a deploy reads and checks on disk before it contacts the server.
@@ -764,5 +801,15 @@ mod tests {
         let dir = bundle("engine: \"../evil\"\n");
 
         assert!(verify_server_yml(dir.path(), Path::new(SERVER_YML)).is_err());
+    }
+
+    #[test]
+    fn set_content_id_inserts_under_content_and_replaces_existing() {
+        let inserted = set_content_id_in_toml("[content]\nname = \"app\"\n", "01ABC");
+        assert_eq!(inserted, "[content]\nid = \"01ABC\"\nname = \"app\"\n");
+
+        let replaced =
+            set_content_id_in_toml("[content]\n  id = \"01OLD\"\nname = \"app\"\n", "01NEW");
+        assert_eq!(replaced, "[content]\n  id = \"01NEW\"\nname = \"app\"\n");
     }
 }

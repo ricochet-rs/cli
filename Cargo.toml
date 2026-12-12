@@ -5,6 +5,9 @@ edition = "2024"
 build = "build.rs"
 resolver = "3"
 
+[lib]
+doctest = false
+
 [[bin]]
 name = "ricochet"
 path = "src/main.rs"
@@ -30,7 +33,6 @@ flate2 = "1.0"
 globset = "0.4"
 html-escape = "0.3"
 indicatif = "0.18"
-regex = "1.11.3"
 rsa = "0.10"
 rmcp = { version = "3.7", default-features = false, features = [
   "client",
@@ -64,24 +66,18 @@ toml = "1.0"
 ulid = "3.0"
 unicode-icons = "2.0"
 url = { version = "2.5", features = ["serde"] }
-urlencoding = "2.1"
 walkdir = "3.0"
 webbrowser = "1.0"
 
 [dev-dependencies]
-getrandom = { version = "0.4", features = ["sys_rng"] }
 mockito = "1.5"
 rmcp = { version = "3.7", default-features = false, features = [
   "transport-child-process",
   "transport-streamable-http-server"
 ] }
-serial_test = "4"
-tokio-test = "0.4"
 
-# Optimize dependencies even in dev mode for better test performance
 [profile.dev.package."*"]
-opt-level = 3
-debug = 2
+debug = "line-tables-only"
 
 [profile.release]
 strip = "symbols"

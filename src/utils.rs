@@ -63,6 +63,34 @@ fn glob_set<'a>(patterns: impl IntoIterator<Item = &'a str>) -> Result<GlobSet> 
     Ok(builder.build()?)
 }
 
+fn is_always_excluded(path: &Path) -> bool {
+    let mut components = path.components().filter_map(|c| c.as_os_str().to_str());
+    let Some(first) = components.next() else {
+        return false;
+    };
+    if matches!(
+        first,
+        ".venv" | ".renv" | "__pycache__" | ".ipynb_checkpoints"
+    ) {
+        return true;
+    }
+    components.any(|name| matches!(name, "__pycache__" | ".ipynb_checkpoints"))
+}
+
+fn is_always_excluded_entry(entry: &walkdir::DirEntry) -> bool {
+    let depth = entry.depth();
+    if depth == 0 {
+        return false;
+    }
+    let Some(name) = entry.file_name().to_str() else {
+        return false;
+    };
+    if depth == 1 && matches!(name, ".venv" | ".renv") {
+        return true;
+    }
+    matches!(name, "__pycache__" | ".ipynb_checkpoints")
+}
+
 /// Classify every file under `dir` against the bundle rules, lazily as the walk proceeds.
 ///
 /// Logic:
@@ -75,32 +103,18 @@ pub fn classify_bundle(
     include: Option<Vec<String>>,
     exclude: Option<Vec<String>>,
 ) -> Result<impl Iterator<Item = BundleCandidate> + '_> {
-    // prevent including virtual environments, renv caches, Python bytecode caches and Jupyter autosaves
-    // __pycache__ and .ipynb_checkpoints can appear at any nesting level, so match them recursively
-    let blacklist = glob_set([
-        ".venv",
-        ".venv/**",
-        ".renv",
-        ".renv/**",
-        "__pycache__",
-        "__pycache__/**",
-        "**/__pycache__",
-        "**/__pycache__/**",
-        ".ipynb_checkpoints",
-        ".ipynb_checkpoints/**",
-        "**/.ipynb_checkpoints",
-        "**/.ipynb_checkpoints/**",
-    ])?;
     let include_matcher = include
         .map(|patterns| glob_set(patterns.iter().map(String::as_str)))
         .transpose()?;
     let exclude = exclude.unwrap_or_default();
-    let exclude_matcher = glob_set(exclude.iter().map(String::as_str))?;
+    let exclude_matcher = (!exclude.is_empty())
+        .then(|| glob_set(exclude.iter().map(String::as_str)))
+        .transpose()?;
 
     Ok(walkdir::WalkDir::new(dir)
         .into_iter()
         .filter_map(|e| e.ok())
-        .filter(|e| e.path().is_file())
+        .filter(|e| e.file_type().is_file())
         .map(move |entry| {
             let path = entry
                 .path()
@@ -108,7 +122,7 @@ pub fn classify_bundle(
                 .unwrap_or(entry.path())
                 .to_path_buf();
 
-            let exclusion = if blacklist.is_match(&path) {
+            let exclusion = if is_always_excluded(&path) {
                 Some(Exclusion::AlwaysExcluded)
             } else if include_matcher
                 .as_ref()
@@ -116,11 +130,13 @@ pub fn classify_bundle(
             {
                 Some(Exclusion::NotIncluded)
             } else {
-                exclude_matcher
-                    .matches(&path)
-                    .first()
-                    .and_then(|&index| exclude.get(index))
-                    .map(|pattern| Exclusion::Pattern(pattern.clone()))
+                exclude_matcher.as_ref().and_then(|matcher| {
+                    matcher
+                        .matches(&path)
+                        .first()
+                        .and_then(|&index| exclude.get(index))
+                        .map(|pattern| Exclusion::Pattern(pattern.clone()))
+                })
             };
 
             BundleCandidate { path, exclusion }
@@ -133,10 +149,39 @@ pub fn prepare_bundle(
     include: Option<Vec<String>>,
     exclude: Option<Vec<String>>,
 ) -> Result<Vec<PathBuf>> {
-    Ok(classify_bundle(dir, include, exclude)?
-        .filter(|candidate| candidate.exclusion.is_none())
-        .map(|candidate| dir.join(candidate.path))
-        .collect())
+    let include_matcher = include
+        .map(|patterns| glob_set(patterns.iter().map(String::as_str)))
+        .transpose()?;
+    let exclude = exclude.unwrap_or_default();
+    let exclude_matcher = (!exclude.is_empty())
+        .then(|| glob_set(exclude.iter().map(String::as_str)))
+        .transpose()?;
+
+    // Prune always-excluded directories so real deploys do not walk `.venv` or `.renv`.
+    let files = walkdir::WalkDir::new(dir)
+        .into_iter()
+        .filter_entry(|entry| !is_always_excluded_entry(entry))
+        .filter_map(|entry| entry.ok())
+        .filter(|entry| entry.file_type().is_file())
+        .filter_map(|entry| {
+            let rel = entry.path().strip_prefix(dir).unwrap_or(entry.path());
+            if include_matcher
+                .as_ref()
+                .is_some_and(|matcher| !matcher.is_match(rel))
+            {
+                return None;
+            }
+            if exclude_matcher
+                .as_ref()
+                .is_some_and(|matcher| matcher.is_match(rel))
+            {
+                return None;
+            }
+            Some(entry.into_path())
+        })
+        .collect::<Vec<_>>();
+
+    Ok(files)
 }
 
 /// Write the bundle for `dir` to `output` and return the number of files it holds.
@@ -182,11 +227,6 @@ pub fn create_bundle(
 
     // Add files to tar (directories will be created automatically)
     for path in files_to_bundle {
-        // Only add files, skip directories
-        if !path.is_file() {
-            continue;
-        }
-
         let relative_path = path.strip_prefix(dir).unwrap_or(&path);
 
         // Skip empty paths (root directory)

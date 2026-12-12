@@ -14,7 +14,7 @@ mod delete_tests {
 
         // Mock the server response for delete
         let content_id = "01K66JV2Q123456789ABCDEF";
-        let _m = server
+        let mock = server
             .mock("DELETE", format!("/api/v0/content/{}", content_id).as_str())
             .match_header("authorization", "Key test_api_key")
             .with_status(200)
@@ -37,6 +37,7 @@ mod delete_tests {
         .await;
 
         assert!(result.is_ok());
+        mock.assert_async().await;
     }
 
     #[tokio::test]
@@ -140,37 +141,6 @@ mod delete_tests {
         assert!(result.is_err());
         let error_msg = result.unwrap_err().to_string();
         assert!(error_msg.contains("Failed to delete"));
-    }
-
-    #[tokio::test]
-    async fn test_delete_correct_endpoint() {
-        // This test verifies the correct endpoint is being called
-        let mut server = Server::new_async().await;
-
-        let content_id = "01K66JV2Q123456789ABCDEF";
-
-        // Mock should match the exact endpoint pattern
-        let _m = server
-            .mock("DELETE", format!("/api/v0/content/{}", content_id).as_str())
-            .match_header("authorization", "Key test_api_key")
-            .with_status(200)
-            .create();
-
-        let config = ricochet_cli::config::Config::for_test(
-            Url::parse(&server.url()).unwrap(),
-            Some("test_api_key".to_string()),
-        );
-
-        let result = ricochet_cli::commands::delete::delete(
-            &config,
-            None,
-            content_id,
-            true,
-            OutputFormat::Table,
-        )
-        .await;
-
-        assert!(result.is_ok());
     }
 
     #[tokio::test]
