@@ -91,6 +91,11 @@ fn is_always_excluded_entry(entry: &walkdir::DirEntry) -> bool {
     matches!(name, "__pycache__" | ".ipynb_checkpoints")
 }
 
+fn is_bundle_file(entry: &walkdir::DirEntry) -> bool {
+    let file_type = entry.file_type();
+    file_type.is_file() || (file_type.is_symlink() && entry.path().is_file())
+}
+
 /// Classify every file under `dir` against the bundle rules, lazily as the walk proceeds.
 ///
 /// Logic:
@@ -114,7 +119,7 @@ pub fn classify_bundle(
     Ok(walkdir::WalkDir::new(dir)
         .into_iter()
         .filter_map(|e| e.ok())
-        .filter(|e| e.file_type().is_file())
+        .filter(is_bundle_file)
         .map(move |entry| {
             let path = entry
                 .path()
@@ -162,7 +167,7 @@ pub fn prepare_bundle(
         .into_iter()
         .filter_entry(|entry| !is_always_excluded_entry(entry))
         .filter_map(|entry| entry.ok())
-        .filter(|entry| entry.file_type().is_file())
+        .filter(is_bundle_file)
         .filter_map(|entry| {
             let rel = entry.path().strip_prefix(dir).unwrap_or(entry.path());
             if include_matcher
@@ -662,5 +667,51 @@ mod tests {
 
         // Verify app.R is included (matches **/*.R pattern)
         assert!(relative_paths.contains(&"app.R".to_string()));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn test_bundle_includes_symlinked_files() {
+        use std::os::unix::fs::symlink;
+
+        let shared_dir = tempdir().unwrap();
+        let target_file = shared_dir.path().join("shared.R");
+        fs::write(&target_file, "x <- 1").unwrap();
+        let target_subdir = shared_dir.path().join("subdir");
+        fs::create_dir(&target_subdir).unwrap();
+
+        let project_dir = tempdir().unwrap();
+        let dir_path = project_dir.path();
+        fs::write(dir_path.join("app.R"), "library(shiny)").unwrap();
+        symlink(&target_file, dir_path.join("linked.R")).unwrap();
+        symlink(&target_subdir, dir_path.join("linked_dir")).unwrap();
+        symlink(
+            shared_dir.path().join("missing.R"),
+            dir_path.join("broken.R"),
+        )
+        .unwrap();
+
+        let prepared = prepare_bundle(dir_path, None, None)
+            .unwrap()
+            .into_iter()
+            .map(|p| {
+                p.strip_prefix(dir_path)
+                    .unwrap()
+                    .to_string_lossy()
+                    .into_owned()
+            })
+            .collect::<Vec<_>>();
+        assert!(prepared.contains(&"app.R".to_string()));
+        assert!(prepared.contains(&"linked.R".to_string()));
+        assert!(!prepared.contains(&"linked_dir".to_string()));
+        assert!(!prepared.contains(&"broken.R".to_string()));
+
+        let classified = classify_bundle(dir_path, None, None)
+            .unwrap()
+            .map(|c| (c.path.to_string_lossy().into_owned(), c.exclusion))
+            .collect::<Vec<_>>();
+        assert!(classified.contains(&("linked.R".to_string(), None)));
+        assert!(!classified.iter().any(|(p, _)| p == "linked_dir"));
+        assert!(!classified.iter().any(|(p, _)| p == "broken.R"));
     }
 }

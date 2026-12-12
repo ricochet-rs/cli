@@ -1128,8 +1128,11 @@ async fn main() -> Result<()> {
         if let Some(cache) = update::UpdateCache::load() {
             cache.maybe_notify(&config);
         }
-        if let Some(handle) = update_handle {
-            let _ = tokio::time::timeout(std::time::Duration::from_millis(250), handle).await;
+        if let Some(handle) = update_handle
+            && let Ok(Ok(update::UpdateCheckOutcome::DisableChecks(failures))) =
+                tokio::time::timeout(std::time::Duration::from_millis(250), handle).await
+        {
+            config.disable_update_checks(failures);
         }
     }
 
