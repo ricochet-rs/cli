@@ -1,15 +1,8 @@
-//! Turns a Posit bundle, as shinyapps.io and Posit Connect store it, into a deployable Ricochet directory.
+//! Convert Posit Connect or shinyapps.io bundle to ricochet format
 //!
-//! A bundle describes itself in `manifest.json`: the app mode, the entrypoint, the R version and
-//! every R package with its source, or the Python version and requirements file.
-//! Ricochet reads none of that, so the conversion writes the `_ricochet.toml` and the lockfile it does read.
+//! This module converts the `manifest.json` from a Posit bundle into the correct structure for ricochet.
 
-use std::{
-    collections::BTreeMap,
-    path::{Path, PathBuf},
-    process::Command,
-};
-
+use crate::{commands::detect::find_files_by_extension, env_vars::parse_dotenv};
 use anyhow::{Context, Result, bail};
 use colored::Colorize;
 use ricochet_core::{
@@ -18,11 +11,13 @@ use ricochet_core::{
     settings::ServeSettings,
 };
 use serde::{Deserialize, Serialize};
+use std::{
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+    process::Command,
+};
 
-use crate::{commands::detect::find_files_by_extension, env_vars::parse_dotenv};
-
-/// Files a Posit bundle carries that a Ricochet deployment must not: deployment records, the
-/// retired packrat library, and `.Renviron`, whose values move to encrypted environment variables.
+/// Paths ricochet leaves out of the deployment: Posit deployment records, packrat and `.Renviron`.
 const EXCLUDED_FROM_BUNDLE: [&str; 4] = [
     "packrat/**",
     "rsconnect/**",
@@ -138,7 +133,7 @@ struct RenvPackage {
     remote_subdir: Option<String>,
 }
 
-/// Where a manifest says an R package came from, as `renv.lock` spells it.
+/// The source of an R package.
 enum PackageOrigin {
     Repository {
         name: String,
@@ -146,8 +141,8 @@ enum PackageOrigin {
     },
     Bioconductor,
     Remote(&'static str),
-    /// Installed from a local file or an unknown source, which nothing can restore.
-    Unrestorable(String),
+    /// A local file or an unrecognized source.
+    Unknown(String),
 }
 
 impl ManifestPackage {
@@ -158,9 +153,9 @@ impl ManifestPackage {
             "gitlab" => PackageOrigin::Remote("GitLab"),
             "bitbucket" => PackageOrigin::Remote("Bitbucket"),
             lower if lower.starts_with("bioc") => PackageOrigin::Bioconductor,
-            "" | "unknown" | "local" => PackageOrigin::Unrestorable(source),
+            "" | "unknown" | "local" => PackageOrigin::Unknown(source),
             _ if self.repository.is_none() && !source.eq_ignore_ascii_case("cran") => {
-                PackageOrigin::Unrestorable(source)
+                PackageOrigin::Unknown(source)
             }
             _ => PackageOrigin::Repository {
                 name: source,
@@ -198,7 +193,7 @@ impl Manifest {
             "quarto-static" => ContentType::QuartoPy,
             "api" => ContentType::Plumber,
             "python-shiny" => ContentType::ShinyPy,
-            "python-api" => ContentType::Flask,
+            "python-api" => ContentType::PythonApp,
             "python-fastapi" => ContentType::FastApi,
             "python-dash" => ContentType::Dash,
             "python-streamlit" => ContentType::Streamlit,
@@ -209,32 +204,54 @@ impl Manifest {
         })
     }
 
-    /// The entrypoint relative to `dir`, read from the manifest where it names one.
+    /// The entrypoint relative to `dir`
     fn entrypoint(&self, dir: &Path, content_type: ContentType) -> Result<PathBuf> {
-        let named = self
+        if content_type == ContentType::Shiny {
+            if dir.join("app.R").exists() {
+                return Ok(PathBuf::from("app.R"));
+            }
+            if dir.join("ui.R").exists() && dir.join("server.R").exists() {
+                return Ok(PathBuf::from("."));
+            }
+            bail!("The bundle has neither app.R nor ui.R and server.R");
+        }
+        let entrypoint = self
             .metadata
             .primary_rmd
             .clone()
             .or_else(|| self.metadata.entrypoint.as_deref().map(PathBuf::from));
         let entrypoint = match content_type {
-            ContentType::Shiny if dir.join("app.R").exists() => PathBuf::from("app.R"),
-            ContentType::Shiny if dir.join("ui.R").exists() && dir.join("server.R").exists() => {
-                PathBuf::from(".")
-            }
-            ContentType::Shiny => bail!("The bundle has neither app.R nor ui.R and server.R"),
-            ContentType::Plumber => named
+            ContentType::Plumber => entrypoint
                 .into_iter()
                 .chain(["plumber.R", "entrypoint.R"].map(PathBuf::from))
                 .find(|file| dir.join(file).exists())
                 .context(
                     "The bundle names no entrypoint and has neither plumber.R nor entrypoint.R",
                 )?,
-            ContentType::RmdShiny | ContentType::Rmd => only_file(named, dir, "Rmd")?,
+            ContentType::RmdShiny | ContentType::Rmd => match entrypoint {
+                Some(file) => file,
+                None => guess_entrypoint(dir, "Rmd")?,
+            },
             ContentType::QuartoRShiny | ContentType::QuartoR | ContentType::QuartoPy => {
-                only_file(named, dir, "qmd")?
+                match entrypoint {
+                    Some(file) => file,
+                    None => guess_entrypoint(dir, "qmd")?,
+                }
             }
-            ContentType::Jupyter => only_file(named, dir, "ipynb")?,
-            _ => python_entrypoint(self.metadata.entrypoint.as_deref()),
+            ContentType::Jupyter => match entrypoint {
+                Some(file) => file,
+                None => guess_entrypoint(dir, "ipynb")?,
+            },
+            _ => {
+                // Accept a Python entrypoint written as `app.py`, `app` or `app:app`.
+                let entrypoint = self.metadata.entrypoint.as_deref().unwrap_or("app");
+                if entrypoint.ends_with(".py") {
+                    PathBuf::from(entrypoint)
+                } else {
+                    let module = entrypoint.split(':').next().unwrap_or(entrypoint);
+                    PathBuf::from(format!("{}.py", module.replace('.', "/")))
+                }
+            }
         };
         if !dir.join(&entrypoint).exists() {
             bail!(
@@ -245,11 +262,12 @@ impl Manifest {
         Ok(entrypoint)
     }
 
-    fn renv_lock(&self, warnings: &mut Vec<String>) -> Result<RenvLock> {
+    fn renv_lock(&self) -> Result<(RenvLock, Vec<String>)> {
         let version = self
             .platform
             .clone()
             .context("manifest.json does not record the R version")?;
+        let mut warnings = Vec::new();
         let mut repositories = Vec::new();
         let mut packages = BTreeMap::new();
         for (name, package) in &self.packages {
@@ -297,9 +315,9 @@ impl Manifest {
                     locked.remote_sha = description.remote_sha.clone();
                     locked.remote_subdir = description.remote_subdir.clone();
                 }
-                PackageOrigin::Unrestorable(source) => {
+                PackageOrigin::Unknown(source) => {
                     warnings.push(format!(
-                        "{name} {} was installed from `{source}`, which cannot be restored; it is locked to CRAN instead",
+                        "ricochet locked {name} {} to CRAN, because Posit recorded its source as `{source}` instead of a package repository. If you installed {name} from somewhere else, edit renv.lock before you deploy.",
                         description.version
                     ));
                     locked.source = "Repository".to_string();
@@ -315,21 +333,19 @@ impl Manifest {
         if !repositories.iter().any(|known| known.name == cran.name) {
             repositories.push(cran);
         }
-        Ok(RenvLock {
+        let lock = RenvLock {
             r: RenvR {
                 version,
                 repositories,
             },
             packages,
-        })
+        };
+        Ok((lock, warnings))
     }
 }
 
-/// The file `named`, or the only file with `extension` when the manifest names none.
-fn only_file(named: Option<PathBuf>, dir: &Path, extension: &str) -> Result<PathBuf> {
-    if let Some(named) = named {
-        return Ok(named);
-    }
+/// Return the single `.extension` file in `dir`, or an error when there are none or several.
+fn guess_entrypoint(dir: &Path, extension: &str) -> Result<PathBuf> {
     match find_files_by_extension(extension, dir)?.as_slice() {
         [only] => Ok(only.clone()),
         [] => bail!("The bundle has no .{extension} file"),
@@ -342,108 +358,6 @@ fn only_file(named: Option<PathBuf>, dir: &Path, extension: &str) -> Result<Path
                 .join(", ")
         ),
     }
-}
-
-/// The file behind a Python entrypoint, which a manifest spells as `app.py`, `app` or `app:app`.
-fn python_entrypoint(entrypoint: Option<&str>) -> PathBuf {
-    let entrypoint = entrypoint.unwrap_or("app");
-    if entrypoint.ends_with(".py") {
-        return PathBuf::from(entrypoint);
-    }
-    let module = entrypoint.split(':').next().unwrap_or(entrypoint);
-    PathBuf::from(format!("{}.py", module.replace('.', "/")))
-}
-
-/// The names `.Renviron` sets, which `ricochet deploy -e NAME` reads back from that file.
-fn renviron_names(dir: &Path) -> Result<Vec<String>> {
-    let path = dir.join(".Renviron");
-    if !path.exists() {
-        return Ok(Vec::new());
-    }
-    let contents = std::fs::read_to_string(&path)
-        .with_context(|| format!("Failed to read {}", path.display()))?;
-    let mut names = parse_dotenv(&contents).into_keys().collect::<Vec<_>>();
-    names.sort();
-    Ok(names)
-}
-
-/// A Python project name derived from an item name, as `uv init --name` accepts it.
-fn python_project_name(name: &str) -> String {
-    let project = name
-        .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() {
-                c.to_ascii_lowercase()
-            } else {
-                '-'
-            }
-        })
-        .collect::<String>()
-        .trim_matches('-')
-        .to_string();
-    if project.is_empty() {
-        "app".to_string()
-    } else {
-        project
-    }
-}
-
-/// Lock a Python bundle's requirements with uv, which Ricochet restores from `uv.lock`.
-fn lock_python(dir: &Path, python: &ManifestPython, name: &str) -> Result<()> {
-    let minor = python
-        .version
-        .split('.')
-        .take(2)
-        .collect::<Vec<_>>()
-        .join(".");
-    std::fs::write(dir.join(".python-version"), format!("{minor}\n"))?;
-    if dir.join("uv.lock").exists() && dir.join("pyproject.toml").exists() {
-        return Ok(());
-    }
-    let requirements = python
-        .package_manager
-        .as_ref()
-        .and_then(|manager| manager.package_file.clone())
-        .unwrap_or_else(|| PathBuf::from("requirements.txt"));
-    if !dir.join(&requirements).exists() {
-        bail!("The bundle has no {}", requirements.display());
-    }
-    let requirements = requirements.display().to_string();
-    let project = python_project_name(name);
-    let mut steps = Vec::new();
-    if !dir.join("pyproject.toml").exists() {
-        steps.push(vec![
-            "init",
-            "--bare",
-            "--no-workspace",
-            "--name",
-            &project,
-            "--python",
-            &minor,
-        ]);
-    }
-    steps.push(vec!["add", "--no-sync", "-r", &requirements]);
-    for args in steps {
-        // uv's own output goes to stderr, because stdout carries the payload under `-F json`.
-        let status = Command::new("uv")
-            .args(&args)
-            .current_dir(dir)
-            .stdout(std::io::stderr())
-            .status();
-        match status {
-            Ok(status) if status.success() => {}
-            Ok(_) => bail!(
-                "`uv {}` failed in {}. Fix the requirements and run it again there.",
-                args.join(" "),
-                dir.display()
-            ),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => bail!(
-                "Locking a Python bundle needs uv (https://docs.astral.sh/uv/). Install it and run the migration again."
-            ),
-            Err(e) => return Err(e).context("Failed to run uv"),
-        }
-    }
-    Ok(())
 }
 
 /// A bundle converted into a directory `ricochet deploy` accepts.
@@ -520,25 +434,104 @@ pub fn convert(dir: &Path, name: String, access_type: AccessType) -> Result<Migr
     let content_type = manifest.content_type()?;
     let entrypoint = manifest.entrypoint(dir, content_type)?;
     let language = Language::from(&content_type);
-    let mut warnings = Vec::new();
 
-    match language {
-        Language::R if dir.join("renv.lock").exists() => {}
+    let warnings = match language {
+        Language::R if dir.join("renv.lock").exists() => Vec::new(),
         Language::R => {
-            let lock = manifest.renv_lock(&mut warnings)?;
+            let (lock, warnings) = manifest.renv_lock()?;
             std::fs::write(dir.join("renv.lock"), serde_json::to_vec_pretty(&lock)?)?;
+            warnings
         }
         Language::Python => {
             let python = manifest
                 .python
                 .as_ref()
                 .context("manifest.json does not record the Python version")?;
-            lock_python(dir, python, &name)?;
+            let minor = python
+                .version
+                .split('.')
+                .take(2)
+                .collect::<Vec<_>>()
+                .join(".");
+            std::fs::write(dir.join(".python-version"), format!("{minor}\n"))?;
+            if !(dir.join("uv.lock").exists() && dir.join("pyproject.toml").exists()) {
+                // Lock the requirements with uv, because ricochet restores Python packages from `uv.lock`.
+                let requirements = python
+                    .package_manager
+                    .as_ref()
+                    .and_then(|manager| manager.package_file.clone())
+                    .unwrap_or_else(|| PathBuf::from("requirements.txt"));
+                if !dir.join(&requirements).exists() {
+                    bail!("The bundle has no {}", requirements.display());
+                }
+                let requirements = requirements.display().to_string();
+                // Turn the item name into a project name that `uv init --name` accepts.
+                let project = name
+                    .chars()
+                    .map(|c| {
+                        if c.is_ascii_alphanumeric() {
+                            c.to_ascii_lowercase()
+                        } else {
+                            '-'
+                        }
+                    })
+                    .collect::<String>()
+                    .trim_matches('-')
+                    .to_string();
+                let project = if project.is_empty() {
+                    "app".to_string()
+                } else {
+                    project
+                };
+                let mut steps = Vec::new();
+                if !dir.join("pyproject.toml").exists() {
+                    steps.push(vec![
+                        "init",
+                        "--bare",
+                        "--no-workspace",
+                        "--name",
+                        &project,
+                        "--python",
+                        &minor,
+                    ]);
+                }
+                steps.push(vec!["add", "--no-sync", "-r", &requirements]);
+                for args in steps {
+                    // uv's own output goes to stderr, because stdout carries the payload under `-F json`.
+                    let status = Command::new("uv")
+                        .args(&args)
+                        .current_dir(dir)
+                        .stdout(std::io::stderr())
+                        .status();
+                    match status {
+                        Ok(status) if status.success() => {}
+                        Ok(_) => bail!(
+                            "`uv {}` failed in {}. Fix the requirements and run it again there.",
+                            args.join(" "),
+                            dir.display()
+                        ),
+                        Err(e) if e.kind() == std::io::ErrorKind::NotFound => bail!(
+                            "Locking a Python bundle needs uv (https://docs.astral.sh/uv/). Install it and run the migration again."
+                        ),
+                        Err(e) => return Err(e).context("Failed to run uv"),
+                    }
+                }
+            }
+            Vec::new()
         }
-        Language::Julia => bail!("Posit bundles never hold Julia content"),
-    }
+        Language::Julia => bail!("Julia is not supported by Posit"),
+    };
 
-    let env_vars = renviron_names(dir)?;
+    // List the names in `.Renviron`, so the user can pass each one to `ricochet deploy -e`.
+    let renviron = dir.join(".Renviron");
+    let mut env_vars = if renviron.exists() {
+        let contents = std::fs::read_to_string(&renviron)
+            .with_context(|| format!("Failed to read {}", renviron.display()))?;
+        parse_dotenv(&contents).into_keys().collect::<Vec<_>>()
+    } else {
+        Vec::new()
+    };
+    env_vars.sort();
     let item = ContentItem {
         content: Content {
             id: None,
@@ -875,22 +868,28 @@ mod tests {
 
     #[test]
     fn spells_python_entrypoints_as_files() {
-        assert_eq!(python_entrypoint(Some("app:app")), PathBuf::from("app.py"));
-        assert_eq!(
-            python_entrypoint(Some("pkg.main:server")),
-            PathBuf::from("pkg/main.py")
-        );
-        assert_eq!(
-            python_entrypoint(Some("streamlit_app.py")),
-            PathBuf::from("streamlit_app.py")
-        );
-        assert_eq!(python_entrypoint(None), PathBuf::from("app.py"));
-    }
-
-    #[test]
-    fn derives_a_python_project_name() {
-        assert_eq!(python_project_name("Sales Dashboard!"), "sales-dashboard");
-        assert_eq!(python_project_name("***"), "app");
+        let dir = tempfile::tempdir().expect("tempdir");
+        write(dir.path(), "app.py", "");
+        write(dir.path(), "pkg/main.py", "");
+        write(dir.path(), "streamlit_app.py", "");
+        let cases = [
+            (serde_json::json!("app:app"), "app.py"),
+            (serde_json::json!("pkg.main:server"), "pkg/main.py"),
+            (serde_json::json!("streamlit_app.py"), "streamlit_app.py"),
+            (serde_json::Value::Null, "app.py"),
+        ];
+        for (entrypoint, file) in cases {
+            let manifest = serde_json::from_value::<Manifest>(serde_json::json!({
+                "metadata": {"appmode": "python-fastapi", "entrypoint": entrypoint}
+            }))
+            .expect("manifest");
+            assert_eq!(
+                manifest
+                    .entrypoint(dir.path(), ContentType::FastApi)
+                    .expect("entrypoint"),
+                PathBuf::from(file)
+            );
+        }
     }
 
     #[test]
