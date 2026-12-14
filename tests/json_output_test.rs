@@ -1903,3 +1903,170 @@ async fn log_writes_one_yaml_document_per_line() {
         ]
     );
 }
+
+const SHINYAPPS_MANIFEST: &str = r#"{
+  "platform": "4.4.1",
+  "metadata": {"appmode": "shiny"},
+  "packages": {
+    "shiny": {
+      "Source": "CRAN",
+      "Repository": "https://cloud.r-project.org",
+      "description": {"Package": "shiny", "Version": "1.9.1"}
+    }
+  }
+}"#;
+
+/// A shinyapps.io bundle archive holding a Shiny app.
+fn shinyapps_bundle() -> Vec<u8> {
+    let mut archive = tar::Builder::new(flate2::write::GzEncoder::new(
+        Vec::new(),
+        flate2::Compression::default(),
+    ));
+    for (path, contents) in [
+        ("manifest.json", SHINYAPPS_MANIFEST),
+        ("app.R", "shiny::shinyApp(ui, server)"),
+    ] {
+        let mut header = tar::Header::new_gnu();
+        header.set_size(contents.len() as u64);
+        header.set_mode(0o644);
+        header.set_cksum();
+        archive
+            .append_data(&mut header, path, contents.as_bytes())
+            .expect("appending to the bundle");
+    }
+    archive
+        .into_inner()
+        .expect("finishing the bundle")
+        .finish()
+        .expect("compressing the bundle")
+}
+
+/// A shinyapps.io API with one public application whose bundle download redirects to storage.
+async fn mock_shinyapps() -> ServerGuard {
+    let mut server = Server::new_async().await;
+    server
+        .mock("GET", "/v1/accounts/")
+        .match_query(Matcher::Any)
+        .match_header("x-auth-token", "TOKEN")
+        .match_header("x-auth-signature", Matcher::Regex("; version=1$".into()))
+        .with_header("content-type", "application/json")
+        .with_body(r#"{"accounts":[{"id":11,"name":"acme"}],"count":1,"total":1}"#)
+        .create();
+    server
+        .mock("GET", "/v1/applications/")
+        .match_query(Matcher::Regex("filter=account_id%3A11".into()))
+        .with_header("content-type", "application/json")
+        .with_body(
+            json!({
+                "applications": [{
+                    "id": 7,
+                    "name": "sales",
+                    "url": "https://acme.shinyapps.io/sales/",
+                    "status": "running",
+                    "deployment": {
+                        "image": {"bundle_id": 42, "bundle": {"id": 42}},
+                        "properties": {"application.visibility": "public"}
+                    }
+                }],
+                "count": 1,
+                "total": 1
+            })
+            .to_string(),
+        )
+        .create();
+    server
+        .mock("GET", "/v1/bundles/42/download")
+        .with_status(302)
+        .with_header("location", "/storage/bundle-42.tar.gz")
+        .create();
+    server
+        .mock("GET", "/storage/bundle-42.tar.gz")
+        .match_header("x-auth-token", Matcher::Missing)
+        .with_body(shinyapps_bundle())
+        .create();
+    server
+}
+
+#[tokio::test]
+async fn migrate_shinyapps_list_writes_json_alone() {
+    let shinyapps = mock_shinyapps().await;
+    let cli = Cli::new().await;
+    let secret = base64_secret();
+    let apps = cli
+        .json(&[
+            "migrate",
+            "shinyapps",
+            "list",
+            "--token",
+            "TOKEN",
+            "--secret",
+            &secret,
+            "--api-url",
+            &shinyapps.url(),
+        ])
+        .await;
+    assert_eq!(apps[0]["name"], "sales");
+}
+
+#[tokio::test]
+async fn migrate_shinyapps_pull_writes_json_alone() {
+    let shinyapps = mock_shinyapps().await;
+    let cli = Cli::new().await;
+    let out = TempDir::new().expect("creating the output directory");
+    let secret = base64_secret();
+    let output = cli
+        .run(&[
+            "migrate",
+            "shinyapps",
+            "pull",
+            "sales",
+            "-o",
+            out.path().to_str().expect("out path"),
+            "--token",
+            "TOKEN",
+            "--secret",
+            &secret,
+            "--api-url",
+            &shinyapps.url(),
+            "-F",
+            "json",
+        ])
+        .await;
+    let migration: serde_json::Value = serde_json::from_slice(&output.stdout)
+        .unwrap_or_else(|e| panic!("pull did not write JSON alone to stdout ({e})"));
+    assert!(output.status.success(), "pull failed: {migration}");
+    assert_eq!(migration["failed"], json!([]), "{migration}");
+    assert_eq!(migration["migrated"][0]["name"], "sales");
+    assert_eq!(migration["migrated"][0]["access_type"], "external");
+    let toml = std::fs::read_to_string(out.path().join("sales").join("_ricochet.toml"))
+        .expect("reading the migrated _ricochet.toml");
+    assert!(toml.contains("content_type = \"shiny\""), "{toml}");
+    assert!(out.path().join("sales").join("renv.lock").exists());
+}
+
+#[tokio::test]
+async fn migrate_shinyapps_convert_writes_json_alone() {
+    let cli = Cli::new().await;
+    let bundle = TempDir::new().expect("creating the bundle directory");
+    std::fs::write(bundle.path().join("manifest.json"), SHINYAPPS_MANIFEST)
+        .expect("writing manifest.json");
+    std::fs::write(bundle.path().join("app.R"), "shiny::shinyApp(ui, server)")
+        .expect("writing app.R");
+    let item = cli
+        .json(&[
+            "migrate",
+            "shinyapps",
+            "convert",
+            bundle.path().to_str().expect("bundle path"),
+            "--name",
+            "sales",
+        ])
+        .await;
+    assert_eq!(item["content_type"], "shiny");
+    assert_eq!(item["access_type"], "private");
+}
+
+fn base64_secret() -> String {
+    use base64::Engine;
+    base64::engine::general_purpose::STANDARD.encode("secret")
+}
