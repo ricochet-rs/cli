@@ -4,7 +4,7 @@ when:
 
 clone:
   git:
-    image: codefloe.com/crow-plugins/clone:1.2.3
+    image: codefloe.com/crow-plugins/clone:1.3.1
     settings:
       tags: true
 
