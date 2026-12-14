@@ -147,11 +147,11 @@ enum PackageOrigin {
     Unknown(String),
 }
 
-impl ManifestPackage {
-    fn origin(&self) -> PackageOrigin {
-        let source = self.source.clone().unwrap_or_default();
+impl From<&ManifestPackage> for PackageOrigin {
+    fn from(package: &ManifestPackage) -> Self {
+        let source = package.source.clone().unwrap_or_default();
         // Same check as renv's `renv_record_cranlike()`, plus `local`.
-        if let Some(remote_type) = self.description.remote_type.as_deref() {
+        if let Some(remote_type) = package.description.remote_type.as_deref() {
             let renv_source = match remote_type.to_lowercase().as_str() {
                 "cran" | "repository" | "standard" | "local" => None,
                 "bioc" | "bioconductor" => return PackageOrigin::Bioconductor,
@@ -169,12 +169,12 @@ impl ManifestPackage {
         match source.to_lowercase().as_str() {
             lower if lower.starts_with("bioc") => PackageOrigin::Bioconductor,
             "" | "unknown" | "local" => PackageOrigin::Unknown(source),
-            _ if self.repository.is_none() && !source.eq_ignore_ascii_case("cran") => {
+            _ if package.repository.is_none() && !source.eq_ignore_ascii_case("cran") => {
                 PackageOrigin::Unknown(source)
             }
             _ => PackageOrigin::Repository {
                 name: source,
-                url: self.repository.clone(),
+                url: package.repository.clone(),
             },
         }
     }
@@ -183,40 +183,34 @@ impl ManifestPackage {
 impl Manifest {
     fn read(dir: &Path) -> Result<Self> {
         let path = dir.join("manifest.json");
-        let contents = std::fs::read(&path).with_context(|| {
-            format!(
-                "No manifest.json in {}. Is this a shinyapps.io or Posit Connect bundle?",
-                dir.display()
-            )
-        })?;
+        let contents = std::fs::read(&path)
+            .with_context(|| format!("No manifest.json in {}", dir.display()))?;
         serde_json::from_slice(&contents)
             .with_context(|| format!("Failed to parse {}", path.display()))
     }
 
     /// The entrypoint relative to `dir`
     fn entrypoint(&self, dir: &Path, content_type: ContentType) -> Result<PathBuf> {
-        if content_type == ContentType::Shiny {
-            if dir.join("app.R").exists() {
-                return Ok(PathBuf::from("app.R"));
-            }
-            if dir.join("ui.R").exists() && dir.join("server.R").exists() {
-                return Ok(PathBuf::from("."));
-            }
-            bail!("The bundle has neither app.R nor ui.R and server.R");
-        }
         let entrypoint = self
             .metadata
             .primary_rmd
             .clone()
             .or_else(|| self.metadata.entrypoint.as_deref().map(PathBuf::from));
         let entrypoint = match content_type {
+            ContentType::Shiny => {
+                if dir.join("app.R").exists() {
+                    PathBuf::from("app.R")
+                } else if dir.join("ui.R").exists() && dir.join("server.R").exists() {
+                    PathBuf::from(".")
+                } else {
+                    bail!("The bundle has neither app.R nor ui.R and server.R");
+                }
+            }
             ContentType::Plumber => entrypoint
                 .into_iter()
                 .chain(["plumber.R", "entrypoint.R"].map(PathBuf::from))
                 .find(|file| dir.join(file).exists())
-                .context(
-                    "The bundle names no entrypoint and has neither plumber.R nor entrypoint.R",
-                )?,
+                .context("The bundle contains no entrypoint.")?,
             ContentType::RmdShiny | ContentType::Rmd => match entrypoint {
                 Some(file) => file,
                 None => guess_entrypoint(dir, "Rmd")?,
@@ -231,7 +225,12 @@ impl Manifest {
                 Some(file) => file,
                 None => guess_entrypoint(dir, "ipynb")?,
             },
-            _ => {
+            ContentType::ShinyPy
+            | ContentType::PythonApp
+            | ContentType::FastApi
+            | ContentType::Flask
+            | ContentType::Dash
+            | ContentType::Streamlit => {
                 // Accept a Python entrypoint written as `app.py`, `app` or `app:app`.
                 let entrypoint = self.metadata.entrypoint.as_deref().unwrap_or("app");
                 if entrypoint.ends_with(".py") {
@@ -241,6 +240,7 @@ impl Manifest {
                     PathBuf::from(format!("{}.py", module.replace('.', "/")))
                 }
             }
+            other => bail!("ricochet cannot migrate `{}` content", other.as_str()),
         };
         if !dir.join(&entrypoint).exists() {
             bail!(
@@ -251,7 +251,7 @@ impl Manifest {
         Ok(entrypoint)
     }
 
-    fn renv_lock(&self) -> Result<(RenvLock, Vec<String>)> {
+    fn as_renv_lock(&self) -> Result<(RenvLock, Vec<String>)> {
         let version = self
             .platform
             .clone()
@@ -275,7 +275,7 @@ impl Manifest {
                 remote_url: None,
                 remote_subdir: None,
             };
-            match package.origin() {
+            match PackageOrigin::from(package) {
                 PackageOrigin::Repository {
                     name: repository,
                     url,
@@ -308,7 +308,7 @@ impl Manifest {
                 }
                 PackageOrigin::Unknown(source) => {
                     warnings.push(format!(
-                        "ricochet locked {name} {} to CRAN, because Posit recorded its source as `{source}` instead of a package repository. If you installed {name} from somewhere else, edit renv.lock before you deploy.",
+                        "ricochet locked {name} {} (source `{source}`) to CRAN.",
                         description.version
                     ));
                     locked.source = "Repository".to_string();
@@ -366,21 +366,14 @@ impl TryFrom<&Manifest> for ContentType {
 
 /// Use the only file in `dir` with `extension` as the entrypoint.
 fn guess_entrypoint(dir: &Path, extension: &str) -> Result<PathBuf> {
-    match find_files_by_extension(extension, dir)?.as_slice() {
-        [only] => Ok(only.clone()),
-        [] => bail!("The bundle has no .{extension} file"),
-        several => bail!(
-            "The bundle has several .{extension} files and its manifest names none of them: {}",
-            several
-                .iter()
-                .map(|path| path.display().to_string())
-                .collect::<Vec<_>>()
-                .join(", ")
-        ),
+    let mut files = find_files_by_extension(extension, dir)?;
+    match files.len() {
+        0 => bail!("The bundle has no .{extension} file"),
+        1 => Ok(files.remove(0)),
+        count => bail!("The bundle has {count} .{extension} files and no entrypoint"),
     }
 }
 
-/// A converted bundle, ready for `ricochet deploy`.
 #[derive(Debug, Serialize)]
 pub struct MigratedItem {
     pub name: String,
@@ -405,17 +398,15 @@ impl MigratedItem {
         command
     }
 
-    /// The human rendering: what was migrated, its warnings, and how to deploy it.
-    pub fn render(&self) -> String {
+    pub fn format_summary(&self) -> String {
         let content_type = toml::Value::try_from(self.content_type)
             .ok()
             .and_then(|value| value.as_str().map(ToString::to_string))
             .unwrap_or_default();
         let mut lines = vec![format!(
-            "{} Migrated {} as {content_type} ({}) into {}",
+            "{} Migrated {} as {content_type} at {}",
             "✓".green(),
             self.name.bold(),
-            self.entrypoint.display(),
             self.path.display()
         )];
         for warning in &self.warnings {
@@ -457,7 +448,7 @@ pub fn convert(dir: &Path, name: String, access_type: AccessType) -> Result<Migr
     let warnings = match language {
         Language::R if dir.join("renv.lock").exists() => Vec::new(),
         Language::R => {
-            let (lock, warnings) = manifest.renv_lock()?;
+            let (lock, warnings) = manifest.as_renv_lock()?;
             std::fs::write(dir.join("renv.lock"), serde_json::to_vec_pretty(&lock)?)?;
             warnings
         }
@@ -648,10 +639,7 @@ fn bundle_root(dir: &Path) -> Result<PathBuf> {
         .collect::<Vec<_>>();
     match entries.as_slice() {
         [only] if only.join("manifest.json").exists() => Ok(only.clone()),
-        _ => bail!(
-            "No manifest.json in {}. Is this a shinyapps.io or Posit Connect bundle?",
-            dir.display()
-        ),
+        _ => bail!("No manifest.json in {}", dir.display()),
     }
 }
 

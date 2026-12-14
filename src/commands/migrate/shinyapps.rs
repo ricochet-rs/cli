@@ -1,18 +1,14 @@
-//! A read-only shinyapps.io API client, signing requests the way the rsconnect packages do.
-
-use std::path::Path;
-
 use anyhow::{Context, Result, bail};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use hmac::{Hmac, KeyInit, Mac};
 use reqwest::{Client, StatusCode, header::LOCATION, redirect::Policy};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use sha2::Sha256;
+use std::path::Path;
 use url::Url;
 
 pub const API_URL: &str = "https://api.shinyapps.io";
 
-/// The MD5 of an empty body, which every GET request is signed with.
 const EMPTY_BODY_MD5: &str = "d41d8cd98f00b204e9800998ecf8427e";
 
 const PAGE_SIZE: usize = 100;
@@ -50,7 +46,6 @@ pub struct Application {
 
 #[derive(Debug, Clone, Deserialize)]
 struct Deployment {
-    /// The built image, which records the bundle it was built from.
     image: Option<Image>,
     #[serde(default)]
     properties: DeploymentProperties,
@@ -156,7 +151,7 @@ impl ShinyappsClient {
         let status = response.status();
         if !status.is_success() {
             bail!(
-                "shinyapps.io answered {status} for {path}: {}",
+                "shinyapps.io returned {status} for {path}: {}",
                 response.text().await.unwrap_or_default()
             );
         }

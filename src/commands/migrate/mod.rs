@@ -137,7 +137,7 @@ pub async fn pull(
         let mut lines = migration
             .migrated
             .iter()
-            .map(MigratedItem::render)
+            .map(MigratedItem::format_summary)
             .collect::<Vec<_>>();
         for failure in &migration.failed {
             lines.push(format!(
@@ -233,5 +233,5 @@ pub fn convert(
         };
         bundle::convert_archive(source, &dest, name_or_directory(&dest)?, access_type)?
     };
-    format.print(&item, || Ok(item.render()))
+    format.print(&item, || Ok(item.format_summary()))
 }
