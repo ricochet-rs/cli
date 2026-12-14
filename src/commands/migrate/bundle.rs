@@ -226,7 +226,7 @@ impl Manifest {
                 None => guess_entrypoint(dir, "ipynb")?,
             },
             ContentType::ShinyPy
-            | ContentType::PythonApp
+            | ContentType::PythonService
             | ContentType::FastApi
             | ContentType::Flask
             | ContentType::Dash
@@ -352,7 +352,7 @@ impl TryFrom<&Manifest> for ContentType {
             "quarto-static" => ContentType::QuartoPy,
             "api" => ContentType::Plumber,
             "python-shiny" => ContentType::ShinyPy,
-            "python-api" => ContentType::PythonApp,
+            "python-api" => ContentType::PythonService,
             "python-fastapi" => ContentType::FastApi,
             "python-dash" => ContentType::Dash,
             "python-streamlit" => ContentType::Streamlit,
