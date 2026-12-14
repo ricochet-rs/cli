@@ -25,12 +25,11 @@ const EXCLUDED_FROM_BUNDLE: [&str; 4] = [
     ".Renviron",
 ];
 
-/// The CRAN mirror a lockfile names when the manifest records no repository URL.
 const DEFAULT_CRAN: &str = "https://cloud.r-project.org";
 
 #[derive(Debug, Deserialize)]
 struct Manifest {
-    /// The R version the bundle was deployed with.
+    /// The R version.
     platform: Option<String>,
     metadata: Metadata,
     #[serde(default)]
@@ -66,6 +65,7 @@ struct PackageDescription {
     remote_repo: Option<String>,
     remote_ref: Option<String>,
     remote_sha: Option<String>,
+    remote_url: Option<String>,
     remote_subdir: Option<String>,
 }
 
@@ -86,7 +86,7 @@ struct ManifestQuarto {
     engines: Vec<String>,
 }
 
-/// The subset of `renv.lock` that `renv::restore()` needs.
+/// A minimal `renv.lock`.
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "PascalCase")]
 struct RenvLock {
@@ -130,6 +130,8 @@ struct RenvPackage {
     #[serde(skip_serializing_if = "Option::is_none")]
     remote_sha: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    remote_url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     remote_subdir: Option<String>,
 }
 
@@ -140,7 +142,7 @@ enum PackageOrigin {
         url: Option<String>,
     },
     Bioconductor,
-    Remote(&'static str),
+    Remote(String),
     /// A local file or an unrecognized source.
     Unknown(String),
 }
@@ -148,10 +150,23 @@ enum PackageOrigin {
 impl ManifestPackage {
     fn origin(&self) -> PackageOrigin {
         let source = self.source.clone().unwrap_or_default();
+        // Same check as renv's `renv_record_cranlike()`, plus `local`.
+        if let Some(remote_type) = self.description.remote_type.as_deref() {
+            let renv_source = match remote_type.to_lowercase().as_str() {
+                "cran" | "repository" | "standard" | "local" => None,
+                "bioc" | "bioconductor" => return PackageOrigin::Bioconductor,
+                "github" => Some("GitHub".to_string()),
+                "gitlab" => Some("GitLab".to_string()),
+                "bitbucket" => Some("Bitbucket".to_string()),
+                "git2r" | "xgit" => Some("Git".to_string()),
+                "url" => Some("URL".to_string()),
+                _ => Some(remote_type.to_string()),
+            };
+            if let Some(renv_source) = renv_source {
+                return PackageOrigin::Remote(renv_source);
+            }
+        }
         match source.to_lowercase().as_str() {
-            "github" => PackageOrigin::Remote("GitHub"),
-            "gitlab" => PackageOrigin::Remote("GitLab"),
-            "bitbucket" => PackageOrigin::Remote("Bitbucket"),
             lower if lower.starts_with("bioc") => PackageOrigin::Bioconductor,
             "" | "unknown" | "local" => PackageOrigin::Unknown(source),
             _ if self.repository.is_none() && !source.eq_ignore_ascii_case("cran") => {
@@ -176,32 +191,6 @@ impl Manifest {
         })?;
         serde_json::from_slice(&contents)
             .with_context(|| format!("Failed to parse {}", path.display()))
-    }
-
-    fn content_type(&self) -> Result<ContentType> {
-        let knitr = || {
-            self.quarto
-                .as_ref()
-                .is_none_or(|quarto| quarto.engines.iter().any(|engine| engine == "knitr"))
-        };
-        Ok(match self.metadata.appmode.as_str() {
-            "shiny" => ContentType::Shiny,
-            "rmd-shiny" => ContentType::RmdShiny,
-            "rmd-static" => ContentType::Rmd,
-            "quarto-shiny" if knitr() => ContentType::QuartoRShiny,
-            "quarto-static" if knitr() => ContentType::QuartoR,
-            "quarto-static" => ContentType::QuartoPy,
-            "api" => ContentType::Plumber,
-            "python-shiny" => ContentType::ShinyPy,
-            "python-api" => ContentType::PythonApp,
-            "python-fastapi" => ContentType::FastApi,
-            "python-dash" => ContentType::Dash,
-            "python-streamlit" => ContentType::Streamlit,
-            "jupyter-static" => ContentType::Jupyter,
-            other => {
-                bail!("Ricochet cannot serve `{other}` content, so this bundle cannot be migrated")
-            }
-        })
     }
 
     /// The entrypoint relative to `dir`
@@ -283,6 +272,7 @@ impl Manifest {
                 remote_repo: None,
                 remote_ref: None,
                 remote_sha: None,
+                remote_url: None,
                 remote_subdir: None,
             };
             match package.origin() {
@@ -306,13 +296,14 @@ impl Manifest {
                 }
                 PackageOrigin::Bioconductor => locked.source = "Bioconductor".to_string(),
                 PackageOrigin::Remote(source) => {
-                    locked.source = source.to_string();
+                    locked.source = source;
                     locked.remote_type = description.remote_type.clone();
                     locked.remote_host = description.remote_host.clone();
                     locked.remote_username = description.remote_username.clone();
                     locked.remote_repo = description.remote_repo.clone();
                     locked.remote_ref = description.remote_ref.clone();
                     locked.remote_sha = description.remote_sha.clone();
+                    locked.remote_url = description.remote_url.clone();
                     locked.remote_subdir = description.remote_subdir.clone();
                 }
                 PackageOrigin::Unknown(source) => {
@@ -344,7 +335,36 @@ impl Manifest {
     }
 }
 
-/// Return the single `.extension` file in `dir`, or an error when there are none or several.
+impl TryFrom<&Manifest> for ContentType {
+    type Error = anyhow::Error;
+
+    fn try_from(manifest: &Manifest) -> Result<Self> {
+        let has_knitr = manifest
+            .quarto
+            .as_ref()
+            .is_none_or(|quarto| quarto.engines.iter().any(|engine| engine == "knitr"));
+        Ok(match manifest.metadata.appmode.as_str() {
+            "shiny" => ContentType::Shiny,
+            "rmd-shiny" => ContentType::RmdShiny,
+            "rmd-static" => ContentType::Rmd,
+            "quarto-shiny" if has_knitr => ContentType::QuartoRShiny,
+            "quarto-static" if has_knitr => ContentType::QuartoR,
+            "quarto-static" => ContentType::QuartoPy,
+            "api" => ContentType::Plumber,
+            "python-shiny" => ContentType::ShinyPy,
+            "python-api" => ContentType::PythonApp,
+            "python-fastapi" => ContentType::FastApi,
+            "python-dash" => ContentType::Dash,
+            "python-streamlit" => ContentType::Streamlit,
+            "jupyter-static" => ContentType::Jupyter,
+            other => {
+                bail!("Ricochet cannot serve `{other}` content, so this bundle cannot be migrated")
+            }
+        })
+    }
+}
+
+/// Use the only file in `dir` with `extension` as the entrypoint.
 fn guess_entrypoint(dir: &Path, extension: &str) -> Result<PathBuf> {
     match find_files_by_extension(extension, dir)?.as_slice() {
         [only] => Ok(only.clone()),
@@ -360,7 +380,7 @@ fn guess_entrypoint(dir: &Path, extension: &str) -> Result<PathBuf> {
     }
 }
 
-/// A bundle converted into a directory `ricochet deploy` accepts.
+/// A converted bundle, ready for `ricochet deploy`.
 #[derive(Debug, Serialize)]
 pub struct MigratedItem {
     pub name: String,
@@ -368,13 +388,12 @@ pub struct MigratedItem {
     pub content_type: ContentType,
     pub entrypoint: PathBuf,
     pub access_type: AccessType,
-    /// Environment variables the bundle's `.Renviron` set, to pass to `ricochet deploy -e`.
+    /// Names from `.Renviron`, for `ricochet deploy -e`.
     pub env_vars: Vec<String>,
     pub warnings: Vec<String>,
 }
 
 impl MigratedItem {
-    /// The command that deploys the converted directory with its environment variables.
     pub fn deploy_command(&self) -> String {
         let mut command = format!(
             "ricochet deploy {}",
@@ -431,7 +450,7 @@ pub fn convert(dir: &Path, name: String, access_type: AccessType) -> Result<Migr
         );
     }
     let manifest = Manifest::read(dir)?;
-    let content_type = manifest.content_type()?;
+    let content_type = ContentType::try_from(&manifest)?;
     let entrypoint = manifest.entrypoint(dir, content_type)?;
     let language = Language::from(&content_type);
 
@@ -465,7 +484,7 @@ pub fn convert(dir: &Path, name: String, access_type: AccessType) -> Result<Migr
                     bail!("The bundle has no {}", requirements.display());
                 }
                 let requirements = requirements.display().to_string();
-                // Turn the item name into a project name that `uv init --name` accepts.
+                // Lowercase and dash-separate the name for `uv init --name`.
                 let project = name
                     .chars()
                     .map(|c| {
@@ -497,7 +516,7 @@ pub fn convert(dir: &Path, name: String, access_type: AccessType) -> Result<Migr
                 }
                 steps.push(vec!["add", "--no-sync", "-r", &requirements]);
                 for args in steps {
-                    // uv's own output goes to stderr, because stdout carries the payload under `-F json`.
+                    // Keep stdout clean for `-F json`.
                     let status = Command::new("uv")
                         .args(&args)
                         .current_dir(dir)
@@ -565,7 +584,7 @@ pub fn convert(dir: &Path, name: String, access_type: AccessType) -> Result<Migr
         retention: None,
         integrations: None,
     };
-    // ricochet-core resolves a Shiny directory entrypoint against the working directory.
+    // Join `dir` to the entrypoint before validating a Shiny directory.
     let mut located = item.clone();
     located.content.entrypoint = dir.join(&entrypoint);
     located.validate_config()?;
@@ -584,8 +603,7 @@ pub fn convert(dir: &Path, name: String, access_type: AccessType) -> Result<Migr
 
 /// Unpack a bundle archive and convert it into `dest`, which must not exist or be empty.
 ///
-/// The work happens in a staging directory beside `dest`, so a failed conversion leaves nothing
-/// behind and the same command can be run again.
+/// Convert in a staging directory beside `dest`, so you can rerun the command after a failure.
 pub fn convert_archive(
     archive: &Path,
     dest: &Path,
@@ -619,7 +637,7 @@ pub fn convert_archive(
     Ok(item)
 }
 
-/// The directory holding `manifest.json`: `dir` itself, or its only subdirectory when the archive wraps one.
+/// Find `manifest.json` in `dir` or in its only subdirectory.
 fn bundle_root(dir: &Path) -> Result<PathBuf> {
     if dir.join("manifest.json").exists() {
         return Ok(dir.to_path_buf());
@@ -673,6 +691,14 @@ mod tests {
             "RemoteRef": "main", "RemoteSha": "abc123"
           }
         },
+        "cb.pkg": {
+          "Source": "unknown",
+          "Repository": null,
+          "description": {
+            "Package": "cb.pkg", "Version": "0.2.0", "RemoteType": "xgit",
+            "RemoteUrl": "https://codeberg.org/acme/cb.pkg.git", "RemoteSha": "def456"
+          }
+        },
         "mine": {
           "Source": "unknown",
           "Repository": null,
@@ -724,6 +750,11 @@ mod tests {
         assert_eq!(lock["Packages"]["BiocGenerics"]["Source"], "Bioconductor");
         assert_eq!(lock["Packages"]["gh.pkg"]["Source"], "GitHub");
         assert_eq!(lock["Packages"]["gh.pkg"]["RemoteSha"], "abc123");
+        assert_eq!(lock["Packages"]["cb.pkg"]["Source"], "Git");
+        assert_eq!(
+            lock["Packages"]["cb.pkg"]["RemoteUrl"],
+            "https://codeberg.org/acme/cb.pkg.git"
+        );
         assert_eq!(lock["Packages"]["mine"]["Repository"], "CRAN");
     }
 
