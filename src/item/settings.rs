@@ -490,12 +490,12 @@ pub async fn update(
     })
 }
 
-/// What a redeploy does with the settings in its `_ricochet.toml`, which the server ignores on upload.
+/// How a redeploy handles `_ricochet.toml` settings that differ from the server.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum SettingsSync {
-    /// Report settings that differ from the deployed item, leaving it unchanged.
+    /// Warn when the settings differ (the default).
     Warn,
-    /// Apply settings that differ from the deployed item.
+    /// Apply the settings that differ.
     Apply,
 }
 
@@ -526,7 +526,7 @@ impl SettingsSync {
                     "app"
                 };
                 eprintln!(
-                    "\n{listed}\n\n  A redeploy does not apply these. Run {} or {} to apply them.",
+                    "\n{listed}\n\n  Deploying does not change these settings. Run {} or {} to apply them.",
                     "ricochet deploy --update-settings".bright_cyan(),
                     format!("ricochet {kind} settings update").bright_cyan()
                 );

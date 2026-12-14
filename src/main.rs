@@ -90,7 +90,7 @@ enum Commands {
         /// Number of latest log lines to keep on screen, up to the terminal height, or `all` to print every line
         #[arg(long, requires = "follow")]
         lines: Option<commands::log::Lines>,
-        /// Apply the `_ricochet.toml` settings that differ from an existing item, which a redeploy otherwise only reports
+        /// Apply `_ricochet.toml` settings when redeploying an existing item
         #[arg(long, conflicts_with_all = ["git", "dry_run"])]
         update_settings: bool,
         /// Deploy from a Git repository instead of a local bundle.

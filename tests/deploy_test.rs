@@ -1483,7 +1483,7 @@ max_connections = 10
             .unwrap_err();
         assert!(
             err.to_string()
-                .contains("but the settings were not applied"),
+                .contains("Could not read the item's settings"),
             "{err}"
         );
     }
