@@ -445,7 +445,7 @@ pub fn convert(dir: &Path, name: String, access_type: AccessType) -> Result<Migr
     let entrypoint = manifest.entrypoint(dir, content_type)?;
     let language = Language::from(&content_type);
 
-    let warnings = match language {
+    let mut warnings = match language {
         Language::R if dir.join("renv.lock").exists() => Vec::new(),
         Language::R => {
             let (lock, warnings) = manifest.as_renv_lock()?;
@@ -531,6 +531,12 @@ pub fn convert(dir: &Path, name: String, access_type: AccessType) -> Result<Migr
         }
         Language::Julia => bail!("Julia is not supported by Posit"),
     };
+    if content_type == ContentType::PythonService && !starts_own_server(&dir.join(&entrypoint)) {
+        warnings.push(format!(
+            "{} never reads PORT, so it likely relies on Posit's WSGI server. Start a server on PORT in it, or the app exits after deployment.",
+            entrypoint.display()
+        ));
+    }
 
     // List the names in `.Renviron`, so the user can pass each one to `ricochet deploy -e`.
     let renviron = dir.join(".Renviron");
@@ -590,6 +596,11 @@ pub fn convert(dir: &Path, name: String, access_type: AccessType) -> Result<Migr
         env_vars,
         warnings,
     })
+}
+
+/// Whether a Python API's entrypoint serves on its own, judged by whether it reads `PORT`.
+fn starts_own_server(entrypoint: &Path) -> bool {
+    std::fs::read_to_string(entrypoint).is_ok_and(|source| source.contains("PORT"))
 }
 
 /// Unpack a bundle archive and convert it into `dest`, which must not exist or be empty.
@@ -908,6 +919,30 @@ mod tests {
                     .expect("entrypoint"),
                 PathBuf::from(file)
             );
+        }
+    }
+
+    #[test]
+    fn warns_when_a_python_api_does_not_serve_on_port() {
+        let manifest = r#"{"metadata": {"appmode": "python-api", "entrypoint": "app:app"},
+            "python": {"version": "3.12.1"}}"#;
+        let cases = [
+            ("from flask import Flask\napp = Flask(__name__)\n", 1),
+            (
+                "import os\nfrom flask import Flask\napp = Flask(__name__)\napp.run(port=int(os.environ[\"PORT\"]))\n",
+                0,
+            ),
+        ];
+        for (source, expected) in cases {
+            let dir = tempfile::tempdir().expect("tempdir");
+            write(dir.path(), "manifest.json", manifest);
+            write(dir.path(), "app.py", source);
+            write(dir.path(), "pyproject.toml", "[project]\nname = \"x\"\n");
+            write(dir.path(), "uv.lock", "");
+
+            let item = convert(dir.path(), "api".into(), AccessType::Private).expect("convert");
+            assert_eq!(item.content_type, ContentType::PythonService);
+            assert_eq!(item.warnings.len(), expected, "{:?}", item.warnings);
         }
     }
 
