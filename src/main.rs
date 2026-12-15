@@ -90,6 +90,9 @@ enum Commands {
         /// Number of latest log lines to keep on screen, up to the terminal height, or `all` to print every line
         #[arg(long, requires = "follow")]
         lines: Option<commands::log::Lines>,
+        /// Apply `_ricochet.toml` settings when redeploying an existing item
+        #[arg(long, conflicts_with_all = ["git", "dry_run"])]
+        update_settings: bool,
         /// Deploy from a Git repository instead of a local bundle.
         /// Accepts `https://host/owner/repo`, `ssh://git@host/owner/repo` or `git@host:owner/repo`,
         /// and a GitHub, GitLab or Forgejo folder URL such as `https://github.com/owner/repo/tree/main/app`,
@@ -695,6 +698,7 @@ async fn main() -> Result<()> {
                 dry_run,
                 follow,
                 lines,
+                update_settings,
                 git,
                 branch,
                 repo_path,
@@ -728,6 +732,11 @@ async fn main() -> Result<()> {
                                 commands::deploy::AfterUpload::FollowLogs(lines)
                             } else {
                                 commands::deploy::AfterUpload::Exit
+                            },
+                            if update_settings {
+                                item::settings::SettingsSync::Apply
+                            } else {
+                                item::settings::SettingsSync::Warn
                             },
                             cli.format,
                             cli.debug,

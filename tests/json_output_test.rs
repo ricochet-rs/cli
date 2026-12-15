@@ -1946,6 +1946,29 @@ async fn log_writes_one_yaml_document_per_line() {
     );
 }
 
+#[tokio::test]
+async fn a_redeploy_warns_about_settings_it_does_not_apply() {
+    let cli = Cli::new().await;
+    let project = TempDir::new().expect("creating project");
+    write_project(project.path(), LOCAL_TOML);
+
+    let output = cli
+        .run(&["deploy", project.path().to_str().expect("project path")])
+        .await;
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    for expected in [
+        "content.name  remote-app → local-app",
+        "ricochet deploy --update-settings",
+        "ricochet app settings update",
+    ] {
+        assert!(
+            stderr.contains(expected),
+            "missing {expected:?} in {stderr}"
+        );
+    }
+}
+
 const SHINYAPPS_MANIFEST: &str = r#"{
   "platform": "4.4.1",
   "metadata": {"appmode": "shiny"},
