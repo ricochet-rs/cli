@@ -158,6 +158,7 @@ shinyApp(ui = ui, server = server)"#,
             None,
             Vec::new(),
             ricochet_cli::commands::deploy::AfterUpload::Exit,
+            ricochet_cli::item::settings::SettingsSync::Warn,
             OutputFormat::Table,
             false,
         )
@@ -218,6 +219,7 @@ shinyApp(ui = ui, server = server)"#,
             None,
             Vec::new(),
             ricochet_cli::commands::deploy::AfterUpload::Exit,
+            ricochet_cli::item::settings::SettingsSync::Warn,
             OutputFormat::Table,
             false,
         )
@@ -257,6 +259,7 @@ shinyApp(ui = ui, server = server)"#,
             None,
             Vec::new(),
             ricochet_cli::commands::deploy::AfterUpload::Exit,
+            ricochet_cli::item::settings::SettingsSync::Warn,
             OutputFormat::Table,
             false,
         )
@@ -305,6 +308,7 @@ key = "value"
             None,
             Vec::new(),
             ricochet_cli::commands::deploy::AfterUpload::Exit,
+            ricochet_cli::item::settings::SettingsSync::Warn,
             OutputFormat::Table,
             false,
         )
@@ -347,6 +351,7 @@ key = "value"
             None,
             Vec::new(),
             ricochet_cli::commands::deploy::AfterUpload::Exit,
+            ricochet_cli::item::settings::SettingsSync::Warn,
             OutputFormat::Table,
             false,
         )
@@ -407,6 +412,7 @@ key = "value"
             None,
             Vec::new(),
             ricochet_cli::commands::deploy::AfterUpload::Exit,
+            ricochet_cli::item::settings::SettingsSync::Warn,
             OutputFormat::Table,
             false,
         )
@@ -469,6 +475,7 @@ key = "value"
             None,
             Vec::new(),
             ricochet_cli::commands::deploy::AfterUpload::Exit,
+            ricochet_cli::item::settings::SettingsSync::Warn,
             OutputFormat::Table,
             false,
         )
@@ -521,6 +528,7 @@ key = "value"
             None,
             Vec::new(),
             ricochet_cli::commands::deploy::AfterUpload::Exit,
+            ricochet_cli::item::settings::SettingsSync::Warn,
             OutputFormat::Table,
             false,
         )
@@ -578,6 +586,7 @@ key = "value"
             None,
             Vec::new(),
             ricochet_cli::commands::deploy::AfterUpload::Exit,
+            ricochet_cli::item::settings::SettingsSync::Warn,
             OutputFormat::Table,
             false,
         )
@@ -631,6 +640,7 @@ key = "value"
             None,
             Vec::new(),
             ricochet_cli::commands::deploy::AfterUpload::Exit,
+            ricochet_cli::item::settings::SettingsSync::Warn,
             OutputFormat::Table,
             false,
         )
@@ -686,6 +696,7 @@ key = "value"
             None,
             Vec::new(),
             ricochet_cli::commands::deploy::AfterUpload::Exit,
+            ricochet_cli::item::settings::SettingsSync::Warn,
             OutputFormat::Table,
             false,
         )
@@ -755,6 +766,7 @@ packages = "uv.lock"
             None,
             Vec::new(),
             ricochet_cli::commands::deploy::AfterUpload::Exit,
+            ricochet_cli::item::settings::SettingsSync::Warn,
             OutputFormat::Table,
             false,
         )
@@ -804,6 +816,7 @@ packages = "renv.lock"
             None,
             Vec::new(),
             ricochet_cli::commands::deploy::AfterUpload::Exit,
+            ricochet_cli::item::settings::SettingsSync::Warn,
             OutputFormat::Table,
             false,
         )
@@ -839,6 +852,7 @@ packages = "renv.lock"
             None,
             Vec::new(),
             ricochet_cli::commands::deploy::AfterUpload::Exit,
+            ricochet_cli::item::settings::SettingsSync::Warn,
             OutputFormat::Table,
             false,
         )
@@ -875,6 +889,7 @@ packages = "renv.lock"
             None,
             Vec::new(),
             ricochet_cli::commands::deploy::AfterUpload::Exit,
+            ricochet_cli::item::settings::SettingsSync::Warn,
             OutputFormat::Table,
             false,
         )
@@ -925,6 +940,7 @@ packages = "renv.lock"
             None,
             Vec::new(),
             ricochet_cli::commands::deploy::AfterUpload::Exit,
+            ricochet_cli::item::settings::SettingsSync::Warn,
             OutputFormat::Table,
             false,
         )
@@ -985,6 +1001,7 @@ packages = "renv.lock"
             None,
             Vec::new(),
             ricochet_cli::commands::deploy::AfterUpload::Exit,
+            ricochet_cli::item::settings::SettingsSync::Warn,
             OutputFormat::Table,
             false,
         )
@@ -1032,6 +1049,7 @@ packages = "renv.lock"
             None,
             Vec::new(),
             ricochet_cli::commands::deploy::AfterUpload::Exit,
+            ricochet_cli::item::settings::SettingsSync::Warn,
             OutputFormat::Table,
             false,
         )
@@ -1060,6 +1078,7 @@ packages = "renv.lock"
             None,
             Vec::new(),
             ricochet_cli::commands::deploy::AfterUpload::Exit,
+            ricochet_cli::item::settings::SettingsSync::Warn,
             OutputFormat::Table,
             false,
         )
@@ -1101,6 +1120,7 @@ packages = "renv.lock"
             None,
             vec!["SECRET=shh".to_string()],
             ricochet_cli::commands::deploy::AfterUpload::Exit,
+            ricochet_cli::item::settings::SettingsSync::Warn,
             OutputFormat::Table,
             false,
         )
@@ -1144,6 +1164,7 @@ packages = "renv.lock"
             None,
             Vec::new(),
             ricochet_cli::commands::deploy::AfterUpload::Exit,
+            ricochet_cli::item::settings::SettingsSync::Warn,
             OutputFormat::Table,
             false,
         )
@@ -1184,6 +1205,7 @@ packages = "renv.lock"
             None,
             vec!["SECRET=shh".to_string()],
             ricochet_cli::commands::deploy::AfterUpload::Exit,
+            ricochet_cli::item::settings::SettingsSync::Warn,
             OutputFormat::Table,
             false,
         )
@@ -1260,6 +1282,7 @@ packages = "renv.lock"
             None,
             Vec::new(),
             ricochet_cli::commands::deploy::AfterUpload::FollowLogs(None),
+            ricochet_cli::item::settings::SettingsSync::Warn,
             OutputFormat::Json,
             false,
         )
@@ -1304,6 +1327,166 @@ packages = "renv.lock"
         assert!(
             error.to_string().contains("did not return a deployment ID"),
             "{error}"
+        );
+    }
+
+    const SETTINGS_ID: &str = "01JZA237920RN65T2XHCCV7296";
+
+    fn settings_toml(min_instances: u32) -> String {
+        format!(
+            r#"[content]
+id = "{SETTINGS_ID}"
+name = "test-app"
+content_type = "shiny"
+entrypoint = "app.R"
+access_type = "private"
+
+[language]
+name = "r"
+packages = "renv.lock"
+
+[serve]
+min_instances = {min_instances}
+max_instances = 5
+spawn_threshold = 80
+max_connections = 10
+"#
+        )
+    }
+
+    /// Redeploy a project whose `_ricochet.toml` sets `local_min` against an item the server holds at `remote_min`.
+    async fn redeploy_with_settings(
+        local_min: u32,
+        remote_min: u32,
+        settings: ricochet_cli::item::settings::SettingsSync,
+        expected_patches: usize,
+    ) {
+        let temp_dir = TempDir::new().unwrap();
+        let project_path = temp_dir.path();
+        create_test_project(project_path, Some(SETTINGS_ID)).unwrap();
+        fs::write(
+            project_path.join("_ricochet.toml"),
+            settings_toml(local_min),
+        )
+        .unwrap();
+
+        let mut server = Server::new_async().await;
+        let _ck = mock_check_key(&mut server);
+        let _upload = server
+            .mock("POST", "/api/v0/content/upload")
+            .with_status(200)
+            .with_body(json!({"id": SETTINGS_ID}).to_string())
+            .create();
+        let toml = server
+            .mock(
+                "GET",
+                format!("/api/v0/content/{SETTINGS_ID}/toml").as_str(),
+            )
+            .with_status(200)
+            .with_header("content-type", "application/toml")
+            .with_body(settings_toml(remote_min))
+            .expect(1)
+            .create();
+        let patch = server
+            .mock(
+                "PATCH",
+                format!("/api/v0/content/{SETTINGS_ID}/settings").as_str(),
+            )
+            .match_body(Matcher::Json(
+                json!({"serve": {"min_instances": local_min}}),
+            ))
+            .with_status(200)
+            .expect(expected_patches)
+            .create();
+
+        let config = Config::for_test(
+            Url::parse(&server.url()).unwrap(),
+            Some("test_api_key".to_string()),
+        );
+        ricochet_cli::commands::deploy::deploy(
+            &config,
+            None,
+            project_path.to_path_buf(),
+            None,
+            None,
+            Vec::new(),
+            ricochet_cli::commands::deploy::AfterUpload::Exit,
+            settings,
+            OutputFormat::Table,
+            false,
+        )
+        .await
+        .unwrap();
+
+        toml.assert();
+        patch.assert();
+    }
+
+    #[tokio::test]
+    async fn a_redeploy_reports_changed_settings_without_applying_them() {
+        redeploy_with_settings(2, 0, ricochet_cli::item::settings::SettingsSync::Warn, 0).await;
+    }
+
+    #[tokio::test]
+    async fn a_redeploy_with_update_settings_applies_changed_settings() {
+        redeploy_with_settings(2, 0, ricochet_cli::item::settings::SettingsSync::Apply, 1).await;
+    }
+
+    #[tokio::test]
+    async fn a_redeploy_with_update_settings_sends_nothing_when_settings_match() {
+        redeploy_with_settings(2, 2, ricochet_cli::item::settings::SettingsSync::Apply, 0).await;
+    }
+
+    #[tokio::test]
+    async fn a_redeploy_with_update_settings_fails_when_the_settings_cannot_be_read() {
+        let temp_dir = TempDir::new().unwrap();
+        let project_path = temp_dir.path();
+        create_test_project(project_path, Some(SETTINGS_ID)).unwrap();
+
+        let mut server = Server::new_async().await;
+        let _ck = mock_check_key(&mut server);
+        let _upload = server
+            .mock("POST", "/api/v0/content/upload")
+            .with_status(200)
+            .with_body(json!({"id": SETTINGS_ID}).to_string())
+            .create();
+        let _toml = server
+            .mock(
+                "GET",
+                format!("/api/v0/content/{SETTINGS_ID}/toml").as_str(),
+            )
+            .with_status(500)
+            .create();
+
+        let config = Config::for_test(
+            Url::parse(&server.url()).unwrap(),
+            Some("test_api_key".to_string()),
+        );
+        let deploy = |settings| {
+            ricochet_cli::commands::deploy::deploy(
+                &config,
+                None,
+                project_path.to_path_buf(),
+                None,
+                None,
+                Vec::new(),
+                ricochet_cli::commands::deploy::AfterUpload::Exit,
+                settings,
+                OutputFormat::Table,
+                false,
+            )
+        };
+
+        deploy(ricochet_cli::item::settings::SettingsSync::Warn)
+            .await
+            .unwrap();
+        let err = deploy(ricochet_cli::item::settings::SettingsSync::Apply)
+            .await
+            .unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("Could not read the item's settings"),
+            "{err}"
         );
     }
 }

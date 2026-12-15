@@ -90,6 +90,9 @@ enum Commands {
         /// Number of latest log lines to keep on screen, up to the terminal height, or `all` to print every line
         #[arg(long, requires = "follow")]
         lines: Option<commands::log::Lines>,
+        /// Apply `_ricochet.toml` settings when redeploying an existing item
+        #[arg(long, conflicts_with_all = ["git", "dry_run"])]
+        update_settings: bool,
         /// Deploy from a Git repository instead of a local bundle.
         /// Accepts `https://host/owner/repo`, `ssh://git@host/owner/repo` or `git@host:owner/repo`,
         /// and a GitHub, GitLab or Forgejo folder URL such as `https://github.com/owner/repo/tree/main/app`,
@@ -176,6 +179,11 @@ enum Commands {
         #[arg(long, value_parser = commands::init::parse_toml_value::<ricochet_core::content::AccessType>)]
         access_type: Option<ricochet_core::content::AccessType>,
     },
+    /// Move content from another hosting service onto Ricochet
+    Migrate {
+        #[command(subcommand)]
+        command: MigrateCommands,
+    },
     /// Check `_ricochet.toml` in an editor, as a language server speaking LSP over stdio
     Lsp,
     /// Serve the CLI as an MCP server
@@ -219,6 +227,58 @@ enum Commands {
     /// Generate markdown documentation (hidden command)
     #[command(hide = true)]
     GenerateDocs,
+}
+
+#[derive(Subcommand)]
+enum MigrateCommands {
+    /// Migrate applications from shinyapps.io
+    ///
+    /// `list` and `pull` read the account through the token and secret under Account > Tokens on shinyapps.io.
+    /// Each migrated application becomes a directory with a `_ricochet.toml` and a lockfile, ready for `ricochet deploy`.
+    Shinyapps {
+        #[command(subcommand)]
+        command: ShinyappsCommands,
+    },
+}
+
+#[derive(Subcommand)]
+enum ShinyappsCommands {
+    /// List the applications of a shinyapps.io account
+    List {
+        #[command(flatten)]
+        account: commands::migrate::ShinyappsAccount,
+    },
+    /// Download applications from shinyapps.io and convert each into a deployable directory
+    Pull {
+        /// Names of the applications to migrate
+        #[arg(required_unless_present = "all", conflicts_with = "all")]
+        apps: Vec<String>,
+        /// Migrate every application of the account
+        #[arg(long)]
+        all: bool,
+        /// Directory to create one subdirectory per application in
+        #[arg(short = 'o', long, default_value = ".")]
+        out: std::path::PathBuf,
+        /// Who can open the migrated items. Defaults to `external` for public applications and `private` otherwise
+        #[arg(long, value_parser = commands::init::parse_toml_value::<ricochet_core::content::AccessType>)]
+        access_type: Option<ricochet_core::content::AccessType>,
+        #[command(flatten)]
+        account: commands::migrate::ShinyappsAccount,
+    },
+    /// Convert a bundle downloaded from shinyapps.io or Posit Connect into a deployable directory
+    Convert {
+        /// Bundle archive (`.tar.gz`), or an extracted bundle directory to convert in place
+        source: std::path::PathBuf,
+        /// Directory to extract an archive into. Defaults to the archive's name
+        #[arg(short = 'o', long)]
+        out: Option<std::path::PathBuf>,
+        /// Content item name. Defaults to the directory name
+        #[arg(short = 'n', long)]
+        name: Option<String>,
+        /// Who can open the item: `private`, `internal` or `external`
+        #[arg(long, default_value = "private", value_parser = commands::init::parse_toml_value::<ricochet_core::content::AccessType>)]
+        access_type: ricochet_core::content::AccessType,
+    },
 }
 
 #[derive(Subcommand)]
@@ -572,6 +632,31 @@ async fn main() -> Result<()> {
     // Load or initialize config
     let mut config = Config::load()?;
 
+    let needs_server = !matches!(
+        cli.command,
+        None | Some(
+            Commands::Logout
+                | Commands::Deploy { dry_run: true, .. }
+                | Commands::Config { .. }
+                | Commands::Migrate { .. }
+                | Commands::Detect { .. }
+                | Commands::Init { .. }
+                | Commands::Lsp
+                | Commands::Mcp
+                | Commands::Server { .. }
+                | Commands::SelfUpdate { .. }
+                | Commands::Self_ { .. }
+                | Commands::GenerateDocs
+        )
+    );
+    if needs_server
+        && cli.server.is_none()
+        && config.servers.is_empty()
+        && !ricochet_cli::utils::is_non_interactive()
+    {
+        config.configure_first_server()?;
+    }
+
     // Execute command
     match cli.command {
         Some(Commands::Login {
@@ -603,6 +688,7 @@ async fn main() -> Result<()> {
             dry_run,
             follow,
             lines,
+            update_settings,
             git,
             branch,
             repo_path,
@@ -636,6 +722,11 @@ async fn main() -> Result<()> {
                             commands::deploy::AfterUpload::FollowLogs(lines)
                         } else {
                             commands::deploy::AfterUpload::Exit
+                        },
+                        if update_settings {
+                            item::settings::SettingsSync::Apply
+                        } else {
+                            item::settings::SettingsSync::Warn
                         },
                         cli.format,
                         cli.debug,
@@ -688,6 +779,35 @@ async fn main() -> Result<()> {
         Some(Commands::Config { show_all }) => {
             commands::config::show(&config, show_all, cli.format)?;
         }
+        Some(Commands::Migrate {
+            command: MigrateCommands::Shinyapps { command },
+        }) => match command {
+            ShinyappsCommands::List { account } => {
+                commands::migrate::list(&account, cli.format).await?;
+            }
+            ShinyappsCommands::Pull {
+                apps,
+                all,
+                out,
+                access_type,
+                account,
+            } => {
+                let selection = if all {
+                    commands::migrate::Selection::All
+                } else {
+                    commands::migrate::Selection::Named(apps)
+                };
+                commands::migrate::pull(&account, selection, &out, access_type, cli.format).await?;
+            }
+            ShinyappsCommands::Convert {
+                source,
+                out,
+                name,
+                access_type,
+            } => {
+                commands::migrate::convert(&source, out, name, access_type, cli.format)?;
+            }
+        },
         Some(Commands::Detect { path }) => {
             commands::detect::detect(&path, cli.format)?;
         }

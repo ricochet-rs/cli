@@ -104,7 +104,7 @@ steps:
         ls -la "$outdir/"
 
   'Push bump and tag':
-    image: reg.ricochet.rs/docker.io/library/alpine:3.24
+    image: reg.ricochet.rs/docker.io/library/alpine:3.25
     when:
       event: tag
     depends_on:
@@ -149,24 +149,24 @@ steps:
     settings:
       acl: ''
       bucket: ricochet-cli
-      region: eu-central-003
-      endpoint: https://s3.eu-central-003.backblazeb2.com
+      region: fr-par
+      endpoint: https://s3.fr-par.scw.cloud
       access_key:
         from_secret:
           integration: 1
-          path: backblaze/tokens/cicd
-          key: keyID
+          path: scaleway/storage/releases
+          key: access_key_id
       secret_key:
         from_secret:
           integration: 1
-          path: backblaze/tokens/cicd
-          key: applicationKey
+          path: scaleway/storage/releases
+          key: secret_access_key
       source: target/binaries/**/*
       strip_prefix: target/binaries/
       target: /
 
   changelog:
-    image: reg.ricochet.rs/docker.io/thegeeklab/git-sv:3.0.7
+    image: reg.ricochet.rs/docker.io/thegeeklab/git-sv:3.0.8
     depends_on:
       - 'Push bump and tag'
     commands:
@@ -194,7 +194,7 @@ steps:
       event: tag
 
   'Trigger homebrew-tap update':
-    image: reg.ricochet.rs/docker.io/library/alpine:3.24
+    image: reg.ricochet.rs/docker.io/library/alpine:3.25
     depends_on:
       - 'Push bump and tag'
     environment:

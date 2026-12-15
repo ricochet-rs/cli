@@ -18,7 +18,7 @@ cache:
 
 steps:
   prek:
-    image: reg.ricochet.rs/docker.io/library/alpine:3.24
+    image: reg.ricochet.rs/docker.io/library/alpine:3.25
     depends_on: []
     environment:
       PREK_VERSION: v0.3.9
@@ -33,23 +33,23 @@ steps:
       - $HOME/.local/bin/prek run -a
 
   cache:
-    image: codefloe.com/crow-plugins/sccache:0.4.0
+    image: codefloe.com/crow-plugins/sccache:0.5.1
     depends_on: []
     settings:
-      s3-endpoint: https://s3.eu-central-003.backblazeb2.com
+      s3-endpoint: https://s3.fr-par.scw.cloud
       s3-bucket: ricochet-sccache
-      s3-region: eu-central-003
+      s3-region: fr-par
       s3-key-prefix: ${CI_REPO_NAME}
       s3-access-key:
         from_secret:
           integration: 1
-          path: backblaze/tokens/cicd
-          key: keyID
+          path: scaleway/storage/sccache
+          key: access_key_id
       s3-secret-key:
         from_secret:
           integration: 1
-          path: backblaze/tokens/cicd
-          key: applicationKey
+          path: scaleway/storage/sccache
+          key: secret_access_key
 
   rust-lint:
     image: reg.ricochet.rs/docker.io/library/rust:1.100
@@ -103,7 +103,7 @@ steps:
     when:
       - event: pull_request
       - event: pull_request_edited
-    image: reg.ricochet.rs/docker.io/commitlint/commitlint:21.2.3
+    image: reg.ricochet.rs/docker.io/commitlint/commitlint:21.3.0
     depends_on: []
     commands:
       - echo $${CI_COMMIT_PULL_REQUEST_TITLE} | commitlint
