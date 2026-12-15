@@ -2,5 +2,13 @@
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": ["github>ricochet-rs/renovate-config"],
   "separateMinorPatch": true,
-  "automergeType": "pr"
+  "automergeType": "pr",
+  "packageRules": [
+    {
+      "description": "Bump ricochet-core by hand to a released revision, because Renovate would automerge the latest commit on its main branch",
+      "matchManagers": ["cargo"],
+      "matchDepNames": ["ricochet-core"],
+      "enabled": false
+    }
+  ]
 }
