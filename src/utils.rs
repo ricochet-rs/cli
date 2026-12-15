@@ -63,32 +63,16 @@ fn glob_set<'a>(patterns: impl IntoIterator<Item = &'a str>) -> Result<GlobSet> 
     Ok(builder.build()?)
 }
 
-fn is_always_excluded(path: &Path) -> bool {
-    let mut components = path.components().filter_map(|c| c.as_os_str().to_str());
-    let Some(first) = components.next() else {
-        return false;
-    };
-    if matches!(
-        first,
-        ".venv" | ".renv" | "__pycache__" | ".ipynb_checkpoints"
-    ) {
-        return true;
-    }
-    components.any(|name| matches!(name, "__pycache__" | ".ipynb_checkpoints"))
-}
+/// Directories never bundled, at any depth.
+const BLACKLIST: [&str; 4] = [".venv", ".renv", "__pycache__", ".ipynb_checkpoints"];
 
-fn is_always_excluded_entry(entry: &walkdir::DirEntry) -> bool {
-    let depth = entry.depth();
-    if depth == 0 {
-        return false;
-    }
-    let Some(name) = entry.file_name().to_str() else {
-        return false;
-    };
-    if depth == 1 && matches!(name, ".venv" | ".renv") {
-        return true;
-    }
-    matches!(name, "__pycache__" | ".ipynb_checkpoints")
+fn is_blacklisted(path: &Path) -> bool {
+    path.components().any(|component| {
+        component
+            .as_os_str()
+            .to_str()
+            .is_some_and(|name| BLACKLIST.contains(&name))
+    })
 }
 
 fn is_bundle_file(entry: &walkdir::DirEntry) -> bool {
@@ -127,7 +111,7 @@ pub fn classify_bundle(
                 .unwrap_or(entry.path())
                 .to_path_buf();
 
-            let exclusion = if is_always_excluded(&path) {
+            let exclusion = if is_blacklisted(&path) {
                 Some(Exclusion::AlwaysExcluded)
             } else if include_matcher
                 .as_ref()
@@ -165,7 +149,9 @@ pub fn prepare_bundle(
     // Prune always-excluded directories so real deploys do not walk `.venv` or `.renv`.
     let files = walkdir::WalkDir::new(dir)
         .into_iter()
-        .filter_entry(|entry| !is_always_excluded_entry(entry))
+        .filter_entry(|entry| {
+            !is_blacklisted(entry.path().strip_prefix(dir).unwrap_or(entry.path()))
+        })
         .filter_map(|entry| entry.ok())
         .filter(is_bundle_file)
         .filter_map(|entry| {

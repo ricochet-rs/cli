@@ -50,6 +50,7 @@ fn verify_server_yml(dir: &Path, entrypoint: &Path) -> Result<()> {
 /// Record the ID the server assigned to a new content item in its `_ricochet.toml`.
 fn write_content_id(toml_path: &Path, id: &str) -> Result<()> {
     let original = std::fs::read_to_string(toml_path)?;
+    // FIXME: use toml-edit
     let updated = set_content_id_in_toml(&original, id);
     std::fs::write(toml_path, updated)?;
     Ok(())

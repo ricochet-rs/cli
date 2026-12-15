@@ -667,7 +667,7 @@ async fn main() -> Result<()> {
         None
     };
 
-    let outcome: Result<()> = async {
+    let outcome = async {
         match cli.command {
             Some(Commands::Login {
                 api_key,

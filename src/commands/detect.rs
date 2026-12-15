@@ -9,6 +9,7 @@ use anyhow::{Context, Result};
 use colored::Colorize;
 use comfy_table::{Cell, Table, presets::UTF8_FULL};
 use ricochet_core::{
+    bundle::SKIPPED_DIRS,
     content::ContentType,
     kinds::QuartoYml,
     language::{Language, Package},
@@ -72,6 +73,7 @@ impl Detection {
             .filter_entry(|entry| !is_ignored_dir(entry))
             .filter_map(|entry| entry.ok())
         {
+            // detect shiny apps
             if entry.file_type().is_dir() {
                 if entry.depth() <= 2
                     && entry.path().join("ui.R").exists()
@@ -95,9 +97,11 @@ impl Detection {
                 continue;
             }
 
+            // if the file doesn't have an extension, skip it
             let Some(ext) = entry.path().extension().and_then(|ext| ext.to_str()) else {
                 continue;
             };
+            // remove root and extract only the file name skips on error
             let Ok(relative) = entry.path().strip_prefix(&dir) else {
                 continue;
             };
@@ -112,12 +116,16 @@ impl Detection {
                     None
                 }
             } else if ext.eq_ignore_ascii_case("R") {
-                let content_type = if file_name_eq(&path, "app.R") {
-                    ContentType::Shiny
+                if file_name_eq(&path, "app.R") {
+                    // app.R serves Shiny or any other R web framework, so offer both
+                    entrypoints.push(EntrypointCandidate {
+                        path: path.clone(),
+                        content_type: ContentType::Shiny,
+                    });
+                    Some(ContentType::RService)
                 } else {
-                    classify_r_script(entry.path())
-                };
-                Some(content_type)
+                    Some(classify_r_script(entry.path()))
+                }
             } else if ext.eq_ignore_ascii_case("Rmd") {
                 Some(classify_rmd(entry.path()))
             } else if ext.eq_ignore_ascii_case("qmd") {
@@ -232,21 +240,9 @@ impl StaticOutput {
 fn is_ignored_dir(entry: &walkdir::DirEntry) -> bool {
     entry.depth() > 0
         && entry.file_type().is_dir()
-        && matches!(
-            entry.file_name().to_str(),
-            Some(
-                "renv"
-                    | ".renv"
-                    | ".venv"
-                    | "venv"
-                    | "env"
-                    | ".ipynb_checkpoints"
-                    | "__pycache__"
-                    | ".git"
-                    | "node_modules"
-                    | "target"
-            )
-        )
+        && entry.file_name().to_str().is_some_and(|name| {
+            SKIPPED_DIRS.contains(&name) || matches!(name, "env" | ".git" | "target")
+        })
 }
 
 /// Files with the given extension, case-insensitively, relative to `search_dir`.
@@ -550,7 +546,7 @@ mod tests {
     }
 
     #[test]
-    fn app_r_detects_a_shiny_app() {
+    fn app_r_offers_shiny_and_r_service() {
         let dir = TempDir::new().expect("tempdir");
         write(
             dir.path(),
@@ -562,13 +558,22 @@ mod tests {
         let detection = scan(&dir);
 
         assert_eq!(detection.language, Some(Language::R));
-        assert_eq!(detection.content_types, vec![ContentType::Shiny]);
+        assert_eq!(
+            detection.content_types,
+            vec![ContentType::Shiny, ContentType::RService]
+        );
         assert_eq!(
             detection.entrypoints,
-            vec![EntrypointCandidate {
-                path: PathBuf::from("app.R"),
-                content_type: ContentType::Shiny,
-            }]
+            vec![
+                EntrypointCandidate {
+                    path: PathBuf::from("app.R"),
+                    content_type: ContentType::Shiny,
+                },
+                EntrypointCandidate {
+                    path: PathBuf::from("app.R"),
+                    content_type: ContentType::RService,
+                },
+            ]
         );
         let package_file = detection.package_file.expect("package file");
         assert!(package_file.found);
@@ -842,6 +847,10 @@ mod tests {
                     content_type: ContentType::Shiny,
                 },
                 EntrypointCandidate {
+                    path: PathBuf::from("app.R"),
+                    content_type: ContentType::RService,
+                },
+                EntrypointCandidate {
                     path: PathBuf::from("report.qmd"),
                     content_type: ContentType::QuartoR,
                 },
@@ -849,7 +858,11 @@ mod tests {
         );
         assert_eq!(
             detection.content_types,
-            vec![ContentType::Shiny, ContentType::QuartoR]
+            vec![
+                ContentType::Shiny,
+                ContentType::RService,
+                ContentType::QuartoR
+            ]
         );
     }
 
