@@ -1,7 +1,24 @@
+use crate::ENV_LOCK;
 use mockito::Server;
 use ricochet_cli::{OutputFormat, config::Config, item::toml::get_toml};
-use std::{env, fs};
+use std::{env, fs, path::PathBuf};
 use tempfile::TempDir;
+
+struct CwdGuard(PathBuf);
+
+impl CwdGuard {
+    fn enter(path: &std::path::Path) -> Self {
+        let previous = env::current_dir().expect("read current dir");
+        env::set_current_dir(path).expect("switch current dir");
+        Self(previous)
+    }
+}
+
+impl Drop for CwdGuard {
+    fn drop(&mut self) {
+        let _ = env::set_current_dir(&self.0);
+    }
+}
 
 const TEST_TOML_RESPONSE: &str = r#"[content]
 id = "01KE52BY41EQ7NE89K7Z5MMZ84"
@@ -72,8 +89,8 @@ async fn mock_get_toml(server: &mut Server, id: &str) -> mockito::Mock {
 }
 
 #[tokio::test]
-#[serial_test::serial]
 async fn test_get_toml_with_provided_id() {
+    let _guard = ENV_LOCK.lock().await;
     cleanup_env();
     let mut server = Server::new_async().await;
 
@@ -98,8 +115,8 @@ async fn test_get_toml_with_provided_id() {
 }
 
 #[tokio::test]
-#[serial_test::serial]
 async fn test_get_toml_with_default_path() {
+    let _guard = ENV_LOCK.lock().await;
     cleanup_env();
     let mut server = Server::new_async().await;
 
@@ -113,15 +130,11 @@ async fn test_get_toml_with_default_path() {
     let toml_path = temp_dir.path().join("_ricochet.toml");
     fs::write(&toml_path, LOCAL_TOML_CONTENT).unwrap();
 
-    // Change to temp directory
-    let original_dir = env::current_dir().unwrap();
-    env::set_current_dir(temp_dir.path()).unwrap();
+    let _cwd = CwdGuard::enter(temp_dir.path());
 
     // Test without ID or path (should read from ./_ricochet.toml)
     let result = get_toml(&config, None, None, None, OutputFormat::Table).await;
-
-    // Restore original directory
-    env::set_current_dir(original_dir).unwrap();
+    drop(_cwd);
 
     assert!(
         result.is_ok(),
@@ -132,8 +145,8 @@ async fn test_get_toml_with_default_path() {
 }
 
 #[tokio::test]
-#[serial_test::serial]
 async fn test_get_toml_with_specified_path() {
+    let _guard = ENV_LOCK.lock().await;
     cleanup_env();
     let mut server = Server::new_async().await;
 
@@ -161,8 +174,8 @@ async fn test_get_toml_with_specified_path() {
 }
 
 #[tokio::test]
-#[serial_test::serial]
 async fn test_get_toml_missing_id_and_file() {
+    let _guard = ENV_LOCK.lock().await;
     cleanup_env();
     let mut server = Server::new_async().await;
 
@@ -172,13 +185,11 @@ async fn test_get_toml_missing_id_and_file() {
 
     // Create a temporary directory without _ricochet.toml
     let temp_dir = TempDir::new().unwrap();
-    let original_dir = env::current_dir().unwrap();
-    env::set_current_dir(temp_dir.path()).unwrap();
+    let _cwd = CwdGuard::enter(temp_dir.path());
 
     // Test without ID or path and no _ricochet.toml should fail
     let result = get_toml(&config, None, None, None, OutputFormat::Table).await;
-
-    env::set_current_dir(original_dir).unwrap();
+    drop(_cwd);
 
     assert!(
         result.is_err(),
@@ -189,8 +200,8 @@ async fn test_get_toml_missing_id_and_file() {
 }
 
 #[tokio::test]
-#[serial_test::serial]
 async fn test_get_toml_file_without_id() {
+    let _guard = ENV_LOCK.lock().await;
     cleanup_env();
     let mut server = Server::new_async().await;
 
@@ -213,13 +224,11 @@ packages = "renv.lock"
 "#;
     fs::write(&toml_path, toml_without_id).unwrap();
 
-    let original_dir = env::current_dir().unwrap();
-    env::set_current_dir(temp_dir.path()).unwrap();
+    let _cwd = CwdGuard::enter(temp_dir.path());
 
     // Test should fail because _ricochet.toml has no id
     let result = get_toml(&config, None, None, None, OutputFormat::Table).await;
-
-    env::set_current_dir(original_dir).unwrap();
+    drop(_cwd);
 
     assert!(
         result.is_err(),

@@ -1,22 +1,21 @@
 #[cfg(test)]
 mod tests {
     use crate::config::Config;
-    use serial_test::serial;
     use std::env;
     use tempfile::TempDir;
 
     /// Helper to set up test environment with proper config directory
-    fn setup_test_env() -> TempDir {
+    fn setup_test_env() -> (std::sync::MutexGuard<'static, ()>, TempDir) {
+        let guard = crate::env_lock();
         let temp_dir = TempDir::new().unwrap();
         unsafe {
             env::set_var("HOME", temp_dir.path());
         }
         let _ = std::fs::create_dir_all(temp_dir.path().join(".config").join("ricochet"));
-        temp_dir
+        (guard, temp_dir)
     }
 
     /// Test that logout clears the API key
-    #[serial]
     #[test]
     fn test_logout_clears_api_key() {
         let _temp_dir = setup_test_env();
@@ -42,7 +41,6 @@ mod tests {
     }
 
     /// Test that logout handles already logged out state
-    #[serial]
     #[test]
     fn test_logout_when_not_logged_in() {
         let _temp_dir = setup_test_env();
@@ -65,120 +63,6 @@ mod tests {
             .get("default")
             .expect("default server should exist");
         assert_eq!(default_server.api_key, None, "API key should remain None");
-    }
-
-    /// Test API key validation format
-    #[test]
-    fn test_api_key_format_validation() {
-        let valid_keys = vec![
-            "rico_abc123",
-            "rico_Lg47wQANfgs_LdTNgNXvRMGXmAS2wfUNrJUYXpe2PaWRy",
-            "rico_3DLhvjM4hQv_8xGUyQ4RxJXn62hsQYSZgr69T7cVUAR7X",
-        ];
-
-        for key in valid_keys {
-            assert!(
-                key.starts_with("rico_"),
-                "Valid API key '{}' should start with 'rico_'",
-                key
-            );
-        }
-
-        let invalid_keys = vec!["not_a_key", "bearer_token", "session_123"];
-
-        for key in invalid_keys {
-            assert!(
-                !key.starts_with("rico_"),
-                "Invalid key '{}' should not start with 'rico_'",
-                key
-            );
-        }
-    }
-
-    /// Test key abbreviation for display
-    #[test]
-    fn test_api_key_abbreviation() {
-        let test_cases = vec![
-            ("rico_short", "rico_short"), // Short key not abbreviated
-            (
-                "rico_Lg47wQANfgs_LdTNgNXvRMGXmAS2wfUNrJUYXpe2PaWRy",
-                "rico_Lg47wQA...",
-            ), // Long key abbreviated
-            ("rico_exactly12c", "rico_exactly..."), // Exactly 12 chars + ...
-        ];
-
-        for (input, expected) in test_cases {
-            let abbreviated = if input.len() > 12 {
-                format!("{}...", &input[..12])
-            } else {
-                input.to_string()
-            };
-
-            assert_eq!(
-                abbreviated, expected,
-                "Key '{}' should abbreviate to '{}'",
-                input, expected
-            );
-        }
-    }
-
-    /// Test environment variable handling
-    #[test]
-    #[serial(env_tests)]
-    fn test_env_var_handling() {
-        unsafe {
-            // Clean environment first
-            env::remove_var("RICOCHET_API_KEY");
-            env::remove_var("RICOCHET_SERVER");
-        }
-
-        // Test without env vars
-        assert!(env::var("RICOCHET_API_KEY").is_err());
-        assert!(env::var("RICOCHET_SERVER").is_err());
-
-        unsafe {
-            // Set env vars
-            env::set_var("RICOCHET_API_KEY", "rico_env_key");
-            env::set_var("RICOCHET_SERVER", "https://env.server.com");
-        }
-
-        // Verify they're set
-        assert_eq!(env::var("RICOCHET_API_KEY").unwrap(), "rico_env_key");
-        assert_eq!(
-            env::var("RICOCHET_SERVER").unwrap(),
-            "https://env.server.com"
-        );
-
-        unsafe {
-            // Clean up
-            env::remove_var("RICOCHET_API_KEY");
-            env::remove_var("RICOCHET_SERVER");
-        }
-    }
-
-    /// Test OAuth URL construction
-    #[test]
-    fn test_oauth_url_format() {
-        let server = "https://test.ricochet.com";
-        let callback_url = "http://localhost:12345/callback";
-
-        let oauth_url = format!(
-            "{}/oauth/authorize?redirect_uri={}&response_type=code&client_id=cli",
-            server,
-            urlencoding::encode(callback_url)
-        );
-
-        // Verify URL structure
-        assert!(oauth_url.starts_with(server));
-        assert!(oauth_url.contains("/oauth/authorize"));
-        assert!(oauth_url.contains("redirect_uri=http%3A%2F%2Flocalhost"));
-        assert!(oauth_url.contains("response_type=code"));
-        assert!(oauth_url.contains("client_id=cli"));
-
-        // Verify proper query parameter separator
-        assert!(oauth_url.contains("?redirect_uri"));
-        assert!(oauth_url.contains("&response_type"));
-        assert!(oauth_url.contains("&client_id"));
     }
 
     /// Test CreateApiKeyRequest serialization
@@ -279,7 +163,6 @@ mod tests {
     }
 
     /// Test logout from a specific named server
-    #[serial]
     #[test]
     fn test_logout_from_named_server() {
         let _temp_dir = setup_test_env();
@@ -303,7 +186,6 @@ mod tests {
     }
 
     /// Test logout from server specified by URL
-    #[serial]
     #[test]
     fn test_logout_from_server_by_url() {
         let _temp_dir = setup_test_env();
@@ -324,7 +206,6 @@ mod tests {
     }
 
     /// Test logout from nonexistent server fails
-    #[serial]
     #[test]
     fn test_logout_from_nonexistent_server() {
         let _temp_dir = setup_test_env();
@@ -338,7 +219,6 @@ mod tests {
     }
 
     /// Test logout from server with no matching URL
-    #[serial]
     #[test]
     fn test_logout_from_unknown_url() {
         let _temp_dir = setup_test_env();
@@ -355,7 +235,6 @@ mod tests {
     }
 
     /// Test logout uses default server when none specified
-    #[serial]
     #[test]
     fn test_logout_uses_default_server() {
         let _temp_dir = setup_test_env();
@@ -379,7 +258,6 @@ mod tests {
     }
 
     /// Test logout when already logged out from specified server
-    #[serial]
     #[test]
     fn test_logout_when_already_logged_out_from_server() {
         let _temp_dir = setup_test_env();

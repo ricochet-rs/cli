@@ -1,0 +1,13 @@
+mod common;
+mod delete_test;
+mod deploy_git_test;
+mod deploy_test;
+mod deployment_test;
+mod env_vars_test;
+mod instances_test;
+mod invoke_test;
+mod list_test;
+mod public_key_test;
+mod schedule_test;
+mod settings_test;
+mod user_credentials_test;

@@ -651,570 +651,600 @@ async fn main() -> Result<()> {
         config.configure_first_server()?;
     }
 
-    // Execute command
-    match cli.command {
-        Some(Commands::Login {
-            api_key,
-            no_browser,
-        }) => {
-            let flow = if no_browser {
-                commands::auth::LoginFlow::PastedKey
-            } else {
-                commands::auth::LoginFlow::Browser
-            };
-            commands::auth::login(
-                &mut config,
-                cli.server.as_deref(),
+    let check_updates = !matches!(
+        cli.command,
+        None | Some(
+            Commands::Lsp
+                | Commands::Mcp
+                | Commands::SelfUpdate { .. }
+                | Commands::Self_ { .. }
+                | Commands::GenerateDocs
+        )
+    );
+    let update_handle = if check_updates {
+        update::UpdateCache::trigger_background_check(&config)
+    } else {
+        None
+    };
+
+    let outcome = async {
+        match cli.command {
+            Some(Commands::Login {
                 api_key,
-                flow,
-                cli.format,
-            )
-            .await?;
-        }
-        Some(Commands::Logout) => {
-            commands::auth::logout(&mut config, cli.server.as_deref(), cli.format)?;
-        }
-        Some(Commands::Deploy {
-            path,
-            name,
-            description,
-            env,
-            dry_run,
-            follow,
-            lines,
-            update_settings,
-            git,
-            branch,
-            repo_path,
-            config_path,
-            credential,
-        }) => {
-            if dry_run {
-                commands::deploy::deploy_dry_run(&path, cli.format)?;
-            } else {
-                let deployed = if let Some(git) = git {
-                    commands::deploy::deploy_git(
-                        &config,
-                        cli.server.as_deref(),
-                        git,
-                        branch,
-                        repo_path,
-                        config_path,
-                        credential,
-                        cli.format,
-                    )
-                    .await
+                no_browser,
+            }) => {
+                let flow = if no_browser {
+                    commands::auth::LoginFlow::PastedKey
                 } else {
-                    commands::deploy::deploy(
-                        &config,
-                        cli.server.as_deref(),
-                        path,
-                        name,
-                        description,
-                        env,
-                        if follow {
-                            commands::deploy::AfterUpload::FollowLogs(lines)
-                        } else {
-                            commands::deploy::AfterUpload::Exit
-                        },
-                        if update_settings {
-                            item::settings::SettingsSync::Apply
-                        } else {
-                            item::settings::SettingsSync::Warn
-                        },
-                        cli.format,
-                        cli.debug,
-                    )
-                    .await
+                    commands::auth::LoginFlow::Browser
                 };
-                commands::deploy::emit_error_event(cli.format, deployed)?;
-            }
-        }
-        Some(Commands::Delete { id, force }) => {
-            commands::delete::delete(&config, cli.server.as_deref(), &id, force, cli.format)
-                .await?;
-        }
-        Some(Commands::Log {
-            id,
-            deployment,
-            lines,
-        }) => match (id, deployment) {
-            (Some(id), _) => {
-                commands::log::follow_log(&config, cli.server.as_deref(), &id, lines, cli.format)
-                    .await?;
-            }
-            (None, Some(deployment)) => {
-                commands::log::follow_deployment(
-                    &config,
+                commands::auth::login(
+                    &mut config,
                     cli.server.as_deref(),
-                    &deployment,
-                    lines,
+                    api_key,
+                    flow,
                     cli.format,
                 )
                 .await?;
             }
-            (None, None) => unreachable!("clap requires a log ID or --deployment"),
-        },
-        Some(Commands::Invoke { id }) => {
-            eprintln!(
-                "{} `ricochet invoke` is deprecated. Use `ricochet task invoke` instead.",
-                "warning:".yellow().bold()
-            );
-            item::invoke::invoke(
-                &config,
-                cli.server.as_deref(),
-                Some(&id),
-                None,
-                item::invoke::Follow::Detach,
-                cli.format,
-            )
-            .await?;
-        }
-        Some(Commands::Config { show_all }) => {
-            commands::config::show(&config, show_all, cli.format)?;
-        }
-        Some(Commands::Migrate {
-            command: MigrateCommands::Shinyapps { command },
-        }) => match command {
-            ShinyappsCommands::List { account } => {
-                commands::migrate::list(&account, cli.format).await?;
+            Some(Commands::Logout) => {
+                commands::auth::logout(&mut config, cli.server.as_deref(), cli.format)?;
             }
-            ShinyappsCommands::Pull {
-                apps,
-                all,
-                out,
-                access_type,
-                account,
-            } => {
-                let selection = if all {
-                    commands::migrate::Selection::All
-                } else {
-                    commands::migrate::Selection::Named(apps)
-                };
-                commands::migrate::pull(&account, selection, &out, access_type, cli.format).await?;
-            }
-            ShinyappsCommands::Convert {
-                source,
-                out,
+            Some(Commands::Deploy {
+                path,
                 name,
-                access_type,
-            } => {
-                commands::migrate::convert(&source, out, name, access_type, cli.format)?;
+                description,
+                env,
+                dry_run,
+                follow,
+                lines,
+                update_settings,
+                git,
+                branch,
+                repo_path,
+                config_path,
+                credential,
+            }) => {
+                if dry_run {
+                    commands::deploy::deploy_dry_run(&path, cli.format)?;
+                } else {
+                    let deployed = if let Some(git) = git {
+                        commands::deploy::deploy_git(
+                            &config,
+                            cli.server.as_deref(),
+                            git,
+                            branch,
+                            repo_path,
+                            config_path,
+                            credential,
+                            cli.format,
+                        )
+                        .await
+                    } else {
+                        commands::deploy::deploy(
+                            &config,
+                            cli.server.as_deref(),
+                            path,
+                            name,
+                            description,
+                            env,
+                            if follow {
+                                commands::deploy::AfterUpload::FollowLogs(lines)
+                            } else {
+                                commands::deploy::AfterUpload::Exit
+                            },
+                            if update_settings {
+                                item::settings::SettingsSync::Apply
+                            } else {
+                                item::settings::SettingsSync::Warn
+                            },
+                            cli.format,
+                            cli.debug,
+                        )
+                        .await
+                    };
+                    commands::deploy::emit_error_event(cli.format, deployed)?;
+                }
             }
-        },
-        Some(Commands::Detect { path }) => {
-            commands::detect::detect(&path, cli.format)?;
-        }
-        Some(Commands::Init {
-            path,
-            overwrite,
-            dry_run,
-            content_type,
-            entrypoint,
-            name,
-            access_type,
-        }) => {
-            let answers = commands::init::InitAnswers {
+            Some(Commands::Delete { id, force }) => {
+                commands::delete::delete(&config, cli.server.as_deref(), &id, force, cli.format)
+                    .await?;
+            }
+            Some(Commands::Log {
+                id,
+                deployment,
+                lines,
+            }) => match (id, deployment) {
+                (Some(id), _) => {
+                    commands::log::follow_log(
+                        &config,
+                        cli.server.as_deref(),
+                        &id,
+                        lines,
+                        cli.format,
+                    )
+                    .await?;
+                }
+                (None, Some(deployment)) => {
+                    commands::log::follow_deployment(
+                        &config,
+                        cli.server.as_deref(),
+                        &deployment,
+                        lines,
+                        cli.format,
+                    )
+                    .await?;
+                }
+                (None, None) => unreachable!("clap requires a log ID or --deployment"),
+            },
+            Some(Commands::Invoke { id }) => {
+                eprintln!(
+                    "{} `ricochet invoke` is deprecated. Use `ricochet task invoke` instead.",
+                    "warning:".yellow().bold()
+                );
+                item::invoke::invoke(
+                    &config,
+                    cli.server.as_deref(),
+                    Some(&id),
+                    None,
+                    item::invoke::Follow::Detach,
+                    cli.format,
+                )
+                .await?;
+            }
+            Some(Commands::Config { show_all }) => {
+                commands::config::show(&config, show_all, cli.format)?;
+            }
+            Some(Commands::Migrate {
+                command: MigrateCommands::Shinyapps { command },
+            }) => match command {
+                ShinyappsCommands::List { account } => {
+                    commands::migrate::list(&account, cli.format).await?;
+                }
+                ShinyappsCommands::Pull {
+                    apps,
+                    all,
+                    out,
+                    access_type,
+                    account,
+                } => {
+                    let selection = if all {
+                        commands::migrate::Selection::All
+                    } else {
+                        commands::migrate::Selection::Named(apps)
+                    };
+                    commands::migrate::pull(&account, selection, &out, access_type, cli.format)
+                        .await?;
+                }
+                ShinyappsCommands::Convert {
+                    source,
+                    out,
+                    name,
+                    access_type,
+                } => {
+                    commands::migrate::convert(&source, out, name, access_type, cli.format)?;
+                }
+            },
+            Some(Commands::Detect { path }) => {
+                commands::detect::detect(&path, cli.format)?;
+            }
+            Some(Commands::Init {
+                path,
+                overwrite,
+                dry_run,
                 content_type,
                 entrypoint,
                 name,
                 access_type,
-            };
-            commands::init::init_rico_toml(&path, overwrite, dry_run, answers, cli.format)?;
-        }
-
-        Some(Commands::Lsp) => unreachable!("lsp is served before the config loads"),
-        Some(Commands::Mcp) => {
-            return commands::mcp::serve_mcp(&config, cli.server.as_deref()).await;
-        }
-        Some(Commands::App { command }) => match command {
-            ItemCommands::Toml { id, path } => {
-                item::toml::get_toml(&config, cli.server.as_deref(), id, path, cli.format).await?;
-            }
-            ItemCommands::List {
-                content_type,
-                active_only,
-                all,
-                sort,
-            } => {
-                commands::list::list(
-                    &config,
-                    cli.server.as_deref(),
-                    commands::list::ListKind::App,
-                    if all {
-                        OwnershipScope::All
-                    } else {
-                        OwnershipScope::Owned
-                    },
+            }) => {
+                let answers = commands::init::InitAnswers {
                     content_type,
-                    active_only,
-                    sort,
-                    cli.format,
-                    cli.debug,
-                )
-                .await?;
-            }
-            ItemCommands::Instances { id, path } => {
-                app::instances::list_instances(
-                    &config,
-                    cli.server.as_deref(),
-                    id.as_deref(),
-                    path.as_deref(),
-                    cli.format,
-                )
-                .await?;
-            }
-            ItemCommands::Stop { id, pid, path } => {
-                app::instances::stop_instance(
-                    &config,
-                    cli.server.as_deref(),
-                    id.as_deref(),
-                    pid.as_deref(),
-                    path.as_deref(),
-                    cli.format,
-                )
-                .await?;
-            }
-            ItemCommands::Settings { command, path } => match command {
-                None => {
-                    item::settings::preview(
-                        &config,
-                        cli.server.as_deref(),
-                        path.as_deref(),
-                        cli.format,
-                    )
-                    .await?;
-                }
-                Some(SettingsCommands::Update {
-                    path: update_path,
-                    force,
-                }) => {
-                    let resolved = update_path.or(path);
-                    item::settings::update(
-                        &config,
-                        cli.server.as_deref(),
-                        resolved.as_deref(),
-                        force,
-                        cli.format,
-                    )
-                    .await?;
-                }
-            },
-            ItemCommands::Deployment { command } => match command {
-                DeploymentCommands::List { id, fields } => {
-                    item::deployment::list_deployments(
-                        &config,
-                        cli.server.as_deref(),
-                        &id,
-                        fields,
-                        cli.format,
-                    )
-                    .await?;
-                }
-                DeploymentCommands::Get { id } => {
-                    item::deployment::get_deployment(
-                        &config,
-                        cli.server.as_deref(),
-                        &id,
-                        cli.format,
-                    )
-                    .await?;
-                }
-            },
-            ItemCommands::EnvVars { command } => match command {
-                EnvVarsCommands::Get { id, path } => {
-                    item::env_vars::get_env_vars(
-                        &config,
-                        cli.server.as_deref(),
-                        id.as_deref(),
-                        path.as_deref(),
-                        cli.format,
-                    )
-                    .await?;
-                }
-                EnvVarsCommands::Delete {
+                    entrypoint,
                     name,
-                    id,
-                    path,
-                    force,
-                } => {
-                    item::env_vars::delete_env_var(
-                        &config,
-                        cli.server.as_deref(),
-                        id.as_deref(),
-                        path.as_deref(),
-                        &name,
-                        force,
-                        cli.format,
-                    )
-                    .await?;
-                }
-                EnvVarsCommands::Set { id, path, env } => {
-                    item::env_vars::set_env_vars(
-                        &config,
-                        cli.server.as_deref(),
-                        id.as_deref(),
-                        path.as_deref(),
-                        &env,
-                        cli.format,
-                    )
-                    .await?;
-                }
-                EnvVarsCommands::Replace {
-                    id,
-                    path,
-                    env,
-                    force,
-                } => {
-                    item::env_vars::replace_env_vars(
-                        &config,
-                        cli.server.as_deref(),
-                        id.as_deref(),
-                        path.as_deref(),
-                        &env,
-                        force,
-                        cli.format,
-                    )
-                    .await?;
-                }
-            },
-        },
-        Some(Commands::Task { command }) => match command {
-            TaskCommands::List {
-                content_type,
-                active_only,
-                all,
-                sort,
-            } => {
-                commands::list::list(
-                    &config,
-                    cli.server.as_deref(),
-                    commands::list::ListKind::Task,
-                    if all {
-                        OwnershipScope::All
-                    } else {
-                        OwnershipScope::Owned
-                    },
-                    content_type,
-                    active_only,
-                    sort,
-                    cli.format,
-                    cli.debug,
-                )
-                .await?;
-            }
-            TaskCommands::Toml { id, path } => {
-                item::toml::get_toml(&config, cli.server.as_deref(), id, path, cli.format).await?;
-            }
-            TaskCommands::Invoke {
-                id,
-                path,
-                wait,
-                follow,
-            } => {
-                let follow = if follow {
-                    item::invoke::Follow::Logs
-                } else if wait {
-                    item::invoke::Follow::UntilFinished
-                } else {
-                    item::invoke::Follow::Detach
+                    access_type,
                 };
-                item::invoke::invoke(
-                    &config,
-                    cli.server.as_deref(),
-                    id.as_deref(),
-                    path.as_deref(),
+                commands::init::init_rico_toml(&path, overwrite, dry_run, answers, cli.format)?;
+            }
+
+            Some(Commands::Lsp) => unreachable!("lsp is served before the config loads"),
+            Some(Commands::Mcp) => {
+                return commands::mcp::serve_mcp(&config, cli.server.as_deref()).await;
+            }
+            Some(Commands::App { command }) => match command {
+                ItemCommands::Toml { id, path } => {
+                    item::toml::get_toml(&config, cli.server.as_deref(), id, path, cli.format)
+                        .await?;
+                }
+                ItemCommands::List {
+                    content_type,
+                    active_only,
+                    all,
+                    sort,
+                } => {
+                    commands::list::list(
+                        &config,
+                        cli.server.as_deref(),
+                        commands::list::ListKind::App,
+                        if all {
+                            OwnershipScope::All
+                        } else {
+                            OwnershipScope::Owned
+                        },
+                        content_type,
+                        active_only,
+                        sort,
+                        cli.format,
+                        cli.debug,
+                    )
+                    .await?;
+                }
+                ItemCommands::Instances { id, path } => {
+                    app::instances::list_instances(
+                        &config,
+                        cli.server.as_deref(),
+                        id.as_deref(),
+                        path.as_deref(),
+                        cli.format,
+                    )
+                    .await?;
+                }
+                ItemCommands::Stop { id, pid, path } => {
+                    app::instances::stop_instance(
+                        &config,
+                        cli.server.as_deref(),
+                        id.as_deref(),
+                        pid.as_deref(),
+                        path.as_deref(),
+                        cli.format,
+                    )
+                    .await?;
+                }
+                ItemCommands::Settings { command, path } => match command {
+                    None => {
+                        item::settings::preview(
+                            &config,
+                            cli.server.as_deref(),
+                            path.as_deref(),
+                            cli.format,
+                        )
+                        .await?;
+                    }
+                    Some(SettingsCommands::Update {
+                        path: update_path,
+                        force,
+                    }) => {
+                        let resolved = update_path.or(path);
+                        item::settings::update(
+                            &config,
+                            cli.server.as_deref(),
+                            resolved.as_deref(),
+                            force,
+                            cli.format,
+                        )
+                        .await?;
+                    }
+                },
+                ItemCommands::Deployment { command } => match command {
+                    DeploymentCommands::List { id, fields } => {
+                        item::deployment::list_deployments(
+                            &config,
+                            cli.server.as_deref(),
+                            &id,
+                            fields,
+                            cli.format,
+                        )
+                        .await?;
+                    }
+                    DeploymentCommands::Get { id } => {
+                        item::deployment::get_deployment(
+                            &config,
+                            cli.server.as_deref(),
+                            &id,
+                            cli.format,
+                        )
+                        .await?;
+                    }
+                },
+                ItemCommands::EnvVars { command } => match command {
+                    EnvVarsCommands::Get { id, path } => {
+                        item::env_vars::get_env_vars(
+                            &config,
+                            cli.server.as_deref(),
+                            id.as_deref(),
+                            path.as_deref(),
+                            cli.format,
+                        )
+                        .await?;
+                    }
+                    EnvVarsCommands::Delete {
+                        name,
+                        id,
+                        path,
+                        force,
+                    } => {
+                        item::env_vars::delete_env_var(
+                            &config,
+                            cli.server.as_deref(),
+                            id.as_deref(),
+                            path.as_deref(),
+                            &name,
+                            force,
+                            cli.format,
+                        )
+                        .await?;
+                    }
+                    EnvVarsCommands::Set { id, path, env } => {
+                        item::env_vars::set_env_vars(
+                            &config,
+                            cli.server.as_deref(),
+                            id.as_deref(),
+                            path.as_deref(),
+                            &env,
+                            cli.format,
+                        )
+                        .await?;
+                    }
+                    EnvVarsCommands::Replace {
+                        id,
+                        path,
+                        env,
+                        force,
+                    } => {
+                        item::env_vars::replace_env_vars(
+                            &config,
+                            cli.server.as_deref(),
+                            id.as_deref(),
+                            path.as_deref(),
+                            &env,
+                            force,
+                            cli.format,
+                        )
+                        .await?;
+                    }
+                },
+            },
+            Some(Commands::Task { command }) => match command {
+                TaskCommands::List {
+                    content_type,
+                    active_only,
+                    all,
+                    sort,
+                } => {
+                    commands::list::list(
+                        &config,
+                        cli.server.as_deref(),
+                        commands::list::ListKind::Task,
+                        if all {
+                            OwnershipScope::All
+                        } else {
+                            OwnershipScope::Owned
+                        },
+                        content_type,
+                        active_only,
+                        sort,
+                        cli.format,
+                        cli.debug,
+                    )
+                    .await?;
+                }
+                TaskCommands::Toml { id, path } => {
+                    item::toml::get_toml(&config, cli.server.as_deref(), id, path, cli.format)
+                        .await?;
+                }
+                TaskCommands::Invoke {
+                    id,
+                    path,
+                    wait,
                     follow,
-                    cli.format,
-                )
-                .await?;
-            }
-            TaskCommands::Invocation {
-                command: InvocationCommands::Get { id, invocation_id },
-            } => {
-                task::invocation::get(
-                    &config,
-                    cli.server.as_deref(),
-                    &id,
-                    &invocation_id,
-                    cli.format,
-                )
-                .await?;
-            }
-            TaskCommands::Schedule { id, schedule } => {
-                item::schedule::schedule_task(
-                    &config,
-                    cli.server.as_deref(),
-                    &id,
-                    &schedule,
-                    cli.format,
-                )
-                .await?;
-            }
-            TaskCommands::Settings { command, path } => match command {
-                None => {
-                    item::settings::preview(
+                } => {
+                    let follow = if follow {
+                        item::invoke::Follow::Logs
+                    } else if wait {
+                        item::invoke::Follow::UntilFinished
+                    } else {
+                        item::invoke::Follow::Detach
+                    };
+                    item::invoke::invoke(
                         &config,
                         cli.server.as_deref(),
+                        id.as_deref(),
                         path.as_deref(),
+                        follow,
                         cli.format,
                     )
                     .await?;
                 }
-                Some(SettingsCommands::Update {
-                    path: update_path,
-                    force,
-                }) => {
-                    let resolved = update_path.or(path);
-                    item::settings::update(
-                        &config,
-                        cli.server.as_deref(),
-                        resolved.as_deref(),
-                        force,
-                        cli.format,
-                    )
-                    .await?;
-                }
-            },
-            TaskCommands::Deployment { command } => match command {
-                DeploymentCommands::List { id, fields } => {
-                    item::deployment::list_deployments(
+                TaskCommands::Invocation {
+                    command: InvocationCommands::Get { id, invocation_id },
+                } => {
+                    task::invocation::get(
                         &config,
                         cli.server.as_deref(),
                         &id,
-                        fields,
+                        &invocation_id,
                         cli.format,
                     )
                     .await?;
                 }
-                DeploymentCommands::Get { id } => {
-                    item::deployment::get_deployment(
+                TaskCommands::Schedule { id, schedule } => {
+                    item::schedule::schedule_task(
                         &config,
                         cli.server.as_deref(),
                         &id,
+                        &schedule,
+                        cli.format,
+                    )
+                    .await?;
+                }
+                TaskCommands::Settings { command, path } => match command {
+                    None => {
+                        item::settings::preview(
+                            &config,
+                            cli.server.as_deref(),
+                            path.as_deref(),
+                            cli.format,
+                        )
+                        .await?;
+                    }
+                    Some(SettingsCommands::Update {
+                        path: update_path,
+                        force,
+                    }) => {
+                        let resolved = update_path.or(path);
+                        item::settings::update(
+                            &config,
+                            cli.server.as_deref(),
+                            resolved.as_deref(),
+                            force,
+                            cli.format,
+                        )
+                        .await?;
+                    }
+                },
+                TaskCommands::Deployment { command } => match command {
+                    DeploymentCommands::List { id, fields } => {
+                        item::deployment::list_deployments(
+                            &config,
+                            cli.server.as_deref(),
+                            &id,
+                            fields,
+                            cli.format,
+                        )
+                        .await?;
+                    }
+                    DeploymentCommands::Get { id } => {
+                        item::deployment::get_deployment(
+                            &config,
+                            cli.server.as_deref(),
+                            &id,
+                            cli.format,
+                        )
+                        .await?;
+                    }
+                },
+                TaskCommands::EnvVars { command } => match command {
+                    EnvVarsCommands::Get { id, path } => {
+                        item::env_vars::get_env_vars(
+                            &config,
+                            cli.server.as_deref(),
+                            id.as_deref(),
+                            path.as_deref(),
+                            cli.format,
+                        )
+                        .await?;
+                    }
+                    EnvVarsCommands::Delete {
+                        name,
+                        id,
+                        path,
+                        force,
+                    } => {
+                        item::env_vars::delete_env_var(
+                            &config,
+                            cli.server.as_deref(),
+                            id.as_deref(),
+                            path.as_deref(),
+                            &name,
+                            force,
+                            cli.format,
+                        )
+                        .await?;
+                    }
+                    EnvVarsCommands::Set { id, path, env } => {
+                        item::env_vars::set_env_vars(
+                            &config,
+                            cli.server.as_deref(),
+                            id.as_deref(),
+                            path.as_deref(),
+                            &env,
+                            cli.format,
+                        )
+                        .await?;
+                    }
+                    EnvVarsCommands::Replace {
+                        id,
+                        path,
+                        env,
+                        force,
+                    } => {
+                        item::env_vars::replace_env_vars(
+                            &config,
+                            cli.server.as_deref(),
+                            id.as_deref(),
+                            path.as_deref(),
+                            &env,
+                            force,
+                            cli.format,
+                        )
+                        .await?;
+                    }
+                },
+            },
+            Some(Commands::Server { command }) => match command {
+                ServerCommands::List => {
+                    commands::server::list(&config, cli.format)?;
+                }
+                ServerCommands::Add { name, url, default } => {
+                    commands::server::add(&mut config, name, url, default, cli.format)?;
+                }
+                ServerCommands::Remove { name, force } => {
+                    commands::server::remove(&mut config, name, force, cli.format)?;
+                }
+                ServerCommands::SetDefault { name } => {
+                    commands::server::set_default(&mut config, name, cli.format)?;
+                }
+            },
+            Some(Commands::User { command }) => match command {
+                UserCommands::Credentials { user_id, r#type } => {
+                    commands::user::list_credentials(
+                        &config,
+                        cli.server.as_deref(),
+                        user_id.as_deref(),
+                        r#type.map(Into::into),
                         cli.format,
                     )
                     .await?;
                 }
             },
-            TaskCommands::EnvVars { command } => match command {
-                EnvVarsCommands::Get { id, path } => {
-                    item::env_vars::get_env_vars(
-                        &config,
-                        cli.server.as_deref(),
-                        id.as_deref(),
-                        path.as_deref(),
-                        cli.format,
-                    )
-                    .await?;
-                }
-                EnvVarsCommands::Delete {
-                    name,
-                    id,
-                    path,
-                    force,
-                } => {
-                    item::env_vars::delete_env_var(
-                        &config,
-                        cli.server.as_deref(),
-                        id.as_deref(),
-                        path.as_deref(),
-                        &name,
-                        force,
-                        cli.format,
-                    )
-                    .await?;
-                }
-                EnvVarsCommands::Set { id, path, env } => {
-                    item::env_vars::set_env_vars(
-                        &config,
-                        cli.server.as_deref(),
-                        id.as_deref(),
-                        path.as_deref(),
-                        &env,
-                        cli.format,
-                    )
-                    .await?;
-                }
-                EnvVarsCommands::Replace {
-                    id,
-                    path,
-                    env,
-                    force,
-                } => {
-                    item::env_vars::replace_env_vars(
-                        &config,
-                        cli.server.as_deref(),
-                        id.as_deref(),
-                        path.as_deref(),
-                        &env,
-                        force,
-                        cli.format,
-                    )
-                    .await?;
-                }
-            },
-        },
-        Some(Commands::Server { command }) => match command {
-            ServerCommands::List => {
-                commands::server::list(&config, cli.format)?;
-            }
-            ServerCommands::Add { name, url, default } => {
-                commands::server::add(&mut config, name, url, default, cli.format)?;
-            }
-            ServerCommands::Remove { name, force } => {
-                commands::server::remove(&mut config, name, force, cli.format)?;
-            }
-            ServerCommands::SetDefault { name } => {
-                commands::server::set_default(&mut config, name, cli.format)?;
-            }
-        },
-        Some(Commands::User { command }) => match command {
-            UserCommands::Credentials { user_id, r#type } => {
-                commands::user::list_credentials(
-                    &config,
-                    cli.server.as_deref(),
-                    user_id.as_deref(),
-                    r#type.map(Into::into),
-                    cli.format,
-                )
-                .await?;
-            }
-        },
-        Some(Commands::SelfUpdate { force, dry_run }) => {
-            eprintln!(
-                "{} `ricochet self-update` is deprecated. Use `ricochet self update` instead.",
-                "warning:".yellow().bold()
-            );
-            commands::update::self_update(force, dry_run).await?;
-        }
-        Some(Commands::Self_ { command }) => match command {
-            SelfCommands::Update { force, dry_run } => {
+            Some(Commands::SelfUpdate { force, dry_run }) => {
+                eprintln!(
+                    "{} `ricochet self-update` is deprecated. Use `ricochet self update` instead.",
+                    "warning:".yellow().bold()
+                );
                 commands::update::self_update(force, dry_run).await?;
             }
-        },
-        Some(Commands::GenerateDocs) => {
-            let markdown = clap_markdown::help_markdown::<Cli>();
-            println!("{}", markdown);
+            Some(Commands::Self_ { command }) => match command {
+                SelfCommands::Update { force, dry_run } => {
+                    commands::update::self_update(force, dry_run).await?;
+                }
+            },
+            Some(Commands::GenerateDocs) => {
+                let markdown = clap_markdown::help_markdown::<Cli>();
+                println!("{}", markdown);
+            }
+            None => {
+                // No command provided, print help
+                use clap::CommandFactory;
+                Cli::command().print_help()?;
+            }
         }
-        None => {
-            // No command provided, print help
-            use clap::CommandFactory;
-            Cli::command().print_help()?;
+        Ok(())
+    }
+    .await;
+
+    if check_updates {
+        if outcome.is_ok()
+            && let Some(cache) = update::UpdateCache::load()
+        {
+            cache.maybe_notify(&config);
+        }
+        if let Some(handle) = update_handle
+            && let Ok(Ok(update::UpdateCheckOutcome::DisableChecks(failures))) =
+                tokio::time::timeout(std::time::Duration::from_millis(250), handle).await
+        {
+            config.disable_update_checks(failures);
         }
     }
 
-    // Background update check and notification.
-    // Skipped for Homebrew installs, when RICOCHET_NO_UPDATE_CHECK is set,
-    // or when skip_update_check is set in config (auto-set after repeated failures).
-    if let Some(cache) = update::UpdateCache::load() {
-        cache.maybe_notify(&config);
-    }
-    if let Some(handle) = update::UpdateCache::trigger_background_check(&config) {
-        // Give the background check a short window to complete before exiting.
-        // If it doesn't finish in time, the cache will be written on the next run.
-        let _ = tokio::time::timeout(std::time::Duration::from_secs(5), handle).await;
-    }
-
-    Ok(())
+    outcome
 }

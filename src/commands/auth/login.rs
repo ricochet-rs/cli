@@ -4,9 +4,8 @@ use anyhow::Result;
 use colored::Colorize;
 use dialoguer::Password;
 use serde::{Deserialize, Serialize};
-use std::io::IsTerminal;
-use std::sync::Arc;
-use tokio::sync::Mutex;
+use std::{io::IsTerminal, sync::Arc};
+use tokio::sync::{Mutex, oneshot};
 use unicode_icons::icons::symbols;
 use url::Url;
 
@@ -20,10 +19,10 @@ pub enum LoginFlow {
 }
 
 #[derive(Debug)]
-struct AuthState {
-    received_callback: bool,
-    session_cookie: Option<String>,
-    error: Option<String>,
+enum CallbackOutcome {
+    Token(String),
+    NoToken,
+    Error(String),
 }
 
 #[derive(Debug, Serialize, Clone)]
@@ -214,23 +213,16 @@ async fn oauth_login_with_callback(
     let port = listener.local_addr()?.port();
     let callback_url = format!("http://localhost:{}/callback", port);
 
-    // Create shared state for the callback
-    let state = Arc::new(Mutex::new(AuthState {
-        received_callback: false,
-        session_cookie: None,
-        error: None,
-    }));
-    let state_clone = state.clone();
+    let (callback_tx, callback_rx) = oneshot::channel::<CallbackOutcome>();
+    let callback_tx = Arc::new(Mutex::new(Some(callback_tx)));
 
     // Create the callback handler
     // Also handle /callback&api_key=... (server bug workaround)
     let app = Router::new().route(
         "/callback",
         get(move |Query(params): Query<HashMap<String, String>>| {
-            let state = state_clone.clone();
+            let callback_tx = callback_tx.clone();
             async move {
-                let mut auth_state = state.lock().await;
-
                 // Debug: log what we received (abbreviate API key if present)
                 if !params.is_empty() {
                     let mut debug_params = params.clone();
@@ -242,27 +234,33 @@ async fn oauth_login_with_callback(
                     eprintln!("Received callback with params: {:?}", debug_params);
                 }
 
-                if let Some(error) = params.get("error") {
-                    auth_state.error = Some(error.clone());
-                    auth_state.received_callback = true;
-                    Html(auth_ui::create_error_page(error))
+                let (outcome, html) = if let Some(error) = params.get("error") {
+                    (
+                        CallbackOutcome::Error(error.clone()),
+                        Html(auth_ui::create_error_page(error)),
+                    )
                 } else if let Some(api_key) = params.get("api_key") {
-                    // Server directly provides an API key - best case!
-                    auth_state.session_cookie = Some(api_key.clone());
-                    auth_state.received_callback = true;
-                    Html(auth_ui::create_success_page())
+                    (
+                        CallbackOutcome::Token(api_key.clone()),
+                        Html(auth_ui::create_success_page()),
+                    )
                 } else if let Some(session) = params.get("session") {
-                    // Server provides a session token
-                    auth_state.session_cookie = Some(session.clone());
-                    auth_state.received_callback = true;
-                    Html(auth_ui::create_session_page())
+                    (
+                        CallbackOutcome::Token(session.clone()),
+                        Html(auth_ui::create_session_page()),
+                    )
                 } else {
-                    // Log all params for debugging
                     eprintln!("Callback params: {:?}", params);
-                    auth_state.received_callback = true;
-                    // Use a simple complete page from auth_ui
-                    Html(auth_ui::create_session_page())
+                    (
+                        CallbackOutcome::NoToken,
+                        Html(auth_ui::create_session_page()),
+                    )
+                };
+
+                if let Some(tx) = callback_tx.lock().await.take() {
+                    let _ = tx.send(outcome);
                 }
+                html
             }
         }),
     );
@@ -290,34 +288,30 @@ async fn oauth_login_with_callback(
 
     // Wait for callback (with timeout)
     eprintln!("\nWaiting for authentication...");
-    let timeout = tokio::time::Duration::from_secs(300); // 5 minutes
-    let start = tokio::time::Instant::now();
-
-    loop {
-        if start.elapsed() > timeout {
+    let timeout = tokio::time::Duration::from_secs(300);
+    let outcome = match tokio::time::timeout(timeout, callback_rx).await {
+        Ok(Ok(outcome)) => outcome,
+        Ok(Err(_)) => {
+            server_handle.abort();
+            anyhow::bail!("Authentication callback server closed unexpectedly.");
+        }
+        Err(_) => {
             server_handle.abort();
             anyhow::bail!("Authentication timeout. Please try again.");
         }
-
-        let auth_state = state.lock().await;
-        if auth_state.received_callback {
-            if let Some(error) = &auth_state.error {
-                server_handle.abort();
-                anyhow::bail!("Authentication failed: {}", error);
-            }
-            break;
-        }
-        drop(auth_state);
-
-        tokio::time::sleep(tokio::time::Duration::from_millis(100)).await;
-    }
+    };
 
     // Shutdown the server
     server_handle.abort();
 
+    let token = match outcome {
+        CallbackOutcome::Error(error) => anyhow::bail!("Authentication failed: {error}"),
+        CallbackOutcome::Token(token) => Some(token),
+        CallbackOutcome::NoToken => None,
+    };
+
     // Check what we got back
-    let auth_state = state.lock().await;
-    if let Some(token) = &auth_state.session_cookie {
+    if let Some(token) = token {
         // Check if it's an API key (starts with rico_) or session token
         if token.starts_with("rico_") {
             // Direct API key - just save it!
@@ -325,24 +319,12 @@ async fn oauth_login_with_callback(
                 "\n{} Received API key directly from server!",
                 symbols::check_mark().to_string().green().bold()
             );
-            validate_and_save_key(
-                config,
-                server.clone(),
-                token.clone(),
-                server_name.clone(),
-                format,
-            )
-            .await?;
+            validate_and_save_key(config, server.clone(), token, server_name.clone(), format)
+                .await?;
         } else {
             // Session token - use it to create API key
-            create_api_key_with_session(
-                config,
-                server.clone(),
-                token.clone(),
-                server_name.clone(),
-                format,
-            )
-            .await?;
+            create_api_key_with_session(config, server.clone(), token, server_name.clone(), format)
+                .await?;
         }
     } else {
         // Fall back to manual entry

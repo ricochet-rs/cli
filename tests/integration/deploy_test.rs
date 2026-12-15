@@ -1,22 +1,13 @@
+use crate::common::TEST_PUB_PEM;
 use mockito::{Matcher, Server};
-use ricochet_cli::OutputFormat;
-use ricochet_cli::config::{Config, ServerConfig};
+use ricochet_cli::{
+    OutputFormat,
+    config::{Config, ServerConfig},
+};
 use serde_json::json;
-use std::collections::HashMap;
-use std::fs;
-use std::path::Path;
+use std::{collections::HashMap, fs, path::Path};
 use tempfile::TempDir;
 use url::Url;
-
-const TEST_PUB_PEM: &str = "-----BEGIN RSA PUBLIC KEY-----
-MIIBCgKCAQEAr1XuDE4bFt7TnYqAtiRQ9RvC2sG3s8N8zUsCvhM+mZD7mGTN47bk
-vYxKvp5ShVnM/6XZeCfRQA2TKXnf6dWsRgcZcBMufKHfN9VLNxawLMKHddceHlLA
-rFTwsPE9rU9p5p5uA6zhUnZk/skzWumqZw9WK7Lztbh6fhX9UMYXvaBzCFF1nfTM
-kGl7YkRcwfL4p+1oa7uGFYaRxvBKv6q9/hm7W9Em7H0g4+icc85wkvlzJrghKakp
-5wDkaY8XmSGSiOZr0U8/fPBC4SASPuT5Hy17zZwu7SEYW31JYnRvFoo8bF8N3QxT
-WigXLNxbQJjhAq7Y6mU8h7yF2zWMbFGMqwIDAQAB
------END RSA PUBLIC KEY-----
-";
 
 #[cfg(test)]
 mod deploy_tests {
