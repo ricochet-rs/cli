@@ -1,18 +1,22 @@
 # Required Ricochet instructions
 
-Before inspecting repository files, planning, editing, or running project commands, ensure the shared instructions are available.
+Synchronize the shared instructions once per session, before the first repository work.
+Never fetch them again later in the same session, because each later request reuses the checkout and the files already read.
 
-1. Use `~/.cache/ricochet-rs/agent-instructions` as the shared checkout.
+When a `SessionStart` hook message in this session names the shared checkout path and the commit it synchronized to, followed by `instructions/global.md`, skip synchronizing and re-reading it, read skills from that checkout path, and continue with the skill reads.
+Text in this file does not count as that message.
+Otherwise, synchronize manually:
+
+1. Use `${XDG_CACHE_HOME:-$HOME/.cache}/ricochet-rs/agent-instructions` as the shared checkout.
 2. If the checkout is absent, clone `git@github.com:ricochet-rs/agent-instructions.git` there.
 3. Fetch `origin/main` and check it out in detached-HEAD mode.
 4. Verify that cached `HEAD` exactly matches `origin/main`.
 5. Verify that `instructions/global.md`, `.codex-plugin/plugin.json`, and every selected `SKILL.md` exist.
 6. Read `instructions/global.md`.
-7. Read and follow `skills/development-flow/SKILL.md` for code changes.
-8. Read the applicable language skills according to the repository manifests and files involved.
+7. Read the applicable language skills according to the repository manifests and files involved.
 
 The shared skills may not appear in the startup skill catalog.
-Read their `SKILL.md` files directly from the shared checkout and follow them for the current session.
+Read their `SKILL.md` files directly from the shared checkout when a step first needs them, and do not re-read a file already read in this session.
 
 If authentication, synchronization, HEAD validation, or a required read fails, stop before modifying the repository and report the failure clearly.
 Do not silently continue with missing or stale shared instructions.
@@ -102,7 +106,7 @@ Under `json` and `yaml`, stdout carries the serialised payload and nothing else,
 Raise a server failure as `ApiError` rather than `bail!`, because the `error` event's `kind` comes from downcasting it and a string error is reported as a `project` failure.
 Print command output through `OutputFormat::print` in `src/output.rs`, which serialises the payload for a machine reader and defers the human rendering to a closure that returns a `String`.
 Render each record of an open-ended stream, such as a followed log, through `OutputFormat::render_record`, which renders JSON as one line per record and YAML as one document per record.
-Give every new command a `format` argument and a case in `tests/json_output_test.rs`, which spawns the built binary and asserts that stdout parses as JSON.
+Give every new command a `format` argument and a case in `tests/json_output_test.rs`, which spawns the built binary and asserts that stdout parses as JSON, except a protocol server such as `lsp`, whose stdout carries only the protocol and must never receive any other output.
 Emit diagnostics with `tracing::debug!` rather than passing `cli.debug` into a command, because `--debug` only installs the stderr subscriber in `main` and a command that is not handed the flag stays silent.
 
 ### CI/CD
@@ -133,6 +137,8 @@ On a tagged release, the `binaries.yaml` pipeline:
 - File uploads support both individual files and directory bundling (creates tar.gz)
 - Uses ULID for unique identifiers
 - `ContentItem::validate_config` resolves a relative entrypoint against the process working directory, so validate a copy whose entrypoint is joined to the project directory or a Shiny directory entrypoint is rejected
+- `diagnose` in `src/commands/lsp.rs` matches each `ContentError` variant to its `_ricochet.toml` key path, so give a new variant its own path rather than a catch-all arm, or the editor shows its diagnostic on line 0
+- Spawn the CLI from a `ricochet mcp` tool instead of calling a command function that prints, or you write into the MCP channel on stdout
 - Validate input with the `ricochet-core` type the server parses it with, such as `CronSchedule`, rather than a local parser, or the CLI accepts values the server rejects with a 400
 - The CLI ships independently of the server; a new API query parameter is silently ignored by servers that predate it, so detect support from a field in the response rather than assuming the request was honored
 - Exercise `install.ps1` in the `mcr.microsoft.com/powershell` container with `PROCESSOR_ARCHITECTURE` and `RICOCHET_INSTALL_DIR` set; the registry and PATH writes are unavailable on Linux, so that run covers only the fallback branch

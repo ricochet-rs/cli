@@ -1,6 +1,6 @@
 [package]
 name = "ricochet-cli"
-version = "1.4.0"
+version = "1.5.0"
 edition = "2024"
 build = "build.rs"
 resolver = "3"
@@ -23,16 +23,22 @@ clap-markdown = "0.1"
 colored = "3.0"
 comfy-table = "8.0"
 console = "0.16"
-croner = "4.0"
+croner = "5.0"
 dialoguer = { version = "0.12", features = ["fuzzy-select"] }
 dirs = "7.0"
 flate2 = "1.0"
 globset = "0.4"
+hmac = "0.13"
 html-escape = "0.3"
 indicatif = "0.18"
-prefixed-api-key = "0.3"
 regex = "1.11.3"
-rsa = { version = "0.9", features = ["getrandom", "sha2"] }
+rsa = "0.10"
+rmcp = { version = "3.7", default-features = false, features = [
+  "client",
+  "server",
+  "transport-io",
+  "transport-streamable-http-client-reqwest"
+] }
 reqwest = { version = "0.13", default-features = false, features = [
   "cookies",
   "hickory-dns",
@@ -41,11 +47,14 @@ reqwest = { version = "0.13", default-features = false, features = [
   "rustls",
   "stream"
 ] }
-jiff = { version = "0.2", features = ["serde"] }
-ricochet-core = { git = "https://github.com/ricochet-rs/ricochet", rev = "b6f678e61521aa09d61e462c8769b9025b4ce7ed", default-features = false }
+jiff = { version = "1.0", features = ["serde"] }
+lsp-server = "0.10"
+lsp-types = "0.97"
+ricochet-core = { git = "https://github.com/ricochet-rs/ricochet", rev = "2b316ee5de98a2c0497f173a7a49ef21286b9d77", default-features = false }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 serde_yaml = "0.9"
+sha2 = "0.11"
 tar = "0.4"
 tempfile = "3.8"
 tokio = { version = "1", features = ["full"] }
@@ -57,14 +66,19 @@ ulid = "3.0"
 unicode-icons = "2.0"
 url = { version = "2.5", features = ["serde"] }
 urlencoding = "2.1"
-walkdir = "2.5"
+walkdir = "3.0"
 webbrowser = "1.0"
 
 [target.'cfg(windows)'.dependencies]
 self-replace = "1"
 
 [dev-dependencies]
+getrandom = { version = "0.4", features = ["sys_rng"] }
 mockito = "1.5"
+rmcp = { version = "3.7", default-features = false, features = [
+  "transport-child-process",
+  "transport-streamable-http-server"
+] }
 serial_test = "4"
 tokio-test = "0.4"
 

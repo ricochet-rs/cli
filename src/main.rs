@@ -90,7 +90,13 @@ enum Commands {
         /// Number of latest log lines to keep on screen, up to the terminal height, or `all` to print every line
         #[arg(long, requires = "follow")]
         lines: Option<commands::log::Lines>,
-        /// Deploy from a Git repository instead of a local bundle
+        /// Apply `_ricochet.toml` settings when redeploying an existing item
+        #[arg(long, conflicts_with_all = ["git", "dry_run"])]
+        update_settings: bool,
+        /// Deploy from a Git repository instead of a local bundle.
+        /// Accepts `https://host/owner/repo`, `ssh://git@host/owner/repo` or `git@host:owner/repo`,
+        /// and a GitHub, GitLab or Forgejo folder URL such as `https://github.com/owner/repo/tree/main/app`,
+        /// which also sets the branch and path.
         #[arg(long)]
         git: Option<String>,
         /// Git branch to deploy (only with --git)
@@ -173,6 +179,15 @@ enum Commands {
         #[arg(long, value_parser = commands::init::parse_toml_value::<ricochet_core::content::AccessType>)]
         access_type: Option<ricochet_core::content::AccessType>,
     },
+    /// Move content from another hosting service onto Ricochet
+    Migrate {
+        #[command(subcommand)]
+        command: MigrateCommands,
+    },
+    /// Check `_ricochet.toml` in an editor, as a language server speaking LSP over stdio
+    Lsp,
+    /// Serve the CLI as an MCP server
+    Mcp,
     /// Manage deployed app items
     App {
         #[command(subcommand)]
@@ -212,6 +227,58 @@ enum Commands {
     /// Generate markdown documentation (hidden command)
     #[command(hide = true)]
     GenerateDocs,
+}
+
+#[derive(Subcommand)]
+enum MigrateCommands {
+    /// Migrate applications from shinyapps.io
+    ///
+    /// `list` and `pull` read the account through the token and secret under Account > Tokens on shinyapps.io.
+    /// Each migrated application becomes a directory with a `_ricochet.toml` and a lockfile, ready for `ricochet deploy`.
+    Shinyapps {
+        #[command(subcommand)]
+        command: ShinyappsCommands,
+    },
+}
+
+#[derive(Subcommand)]
+enum ShinyappsCommands {
+    /// List the applications of a shinyapps.io account
+    List {
+        #[command(flatten)]
+        account: commands::migrate::ShinyappsAccount,
+    },
+    /// Download applications from shinyapps.io and convert each into a deployable directory
+    Pull {
+        /// Names of the applications to migrate
+        #[arg(required_unless_present = "all", conflicts_with = "all")]
+        apps: Vec<String>,
+        /// Migrate every application of the account
+        #[arg(long)]
+        all: bool,
+        /// Directory to create one subdirectory per application in
+        #[arg(short = 'o', long, default_value = ".")]
+        out: std::path::PathBuf,
+        /// Who can open the migrated items. Defaults to `external` for public applications and `private` otherwise
+        #[arg(long, value_parser = commands::init::parse_toml_value::<ricochet_core::content::AccessType>)]
+        access_type: Option<ricochet_core::content::AccessType>,
+        #[command(flatten)]
+        account: commands::migrate::ShinyappsAccount,
+    },
+    /// Convert a bundle downloaded from shinyapps.io or Posit Connect into a deployable directory
+    Convert {
+        /// Bundle archive (`.tar.gz`), or an extracted bundle directory to convert in place
+        source: std::path::PathBuf,
+        /// Directory to extract an archive into. Defaults to the archive's name
+        #[arg(short = 'o', long)]
+        out: Option<std::path::PathBuf>,
+        /// Content item name. Defaults to the directory name
+        #[arg(short = 'n', long)]
+        name: Option<String>,
+        /// Who can open the item: `private`, `internal` or `external`
+        #[arg(long, default_value = "private", value_parser = commands::init::parse_toml_value::<ricochet_core::content::AccessType>)]
+        access_type: ricochet_core::content::AccessType,
+    },
 }
 
 #[derive(Subcommand)]
@@ -529,12 +596,16 @@ enum SelfCommands {
 async fn main() -> Result<()> {
     let cli = Cli::parse();
 
-    if cli.debug {
-        let filter = tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| {
-            tracing_subscriber::EnvFilter::new(
-                "ricochet=debug,ricochet_cli=debug,reqwest=debug,hyper_util=debug",
-            )
-        });
+    let default_filter = if cli.debug {
+        Some("ricochet=debug,ricochet_cli=debug,reqwest=debug,hyper_util=debug")
+    } else if matches!(cli.command, Some(Commands::Mcp | Commands::Lsp)) {
+        Some("ricochet_cli=warn")
+    } else {
+        None
+    };
+    if let Some(default_filter) = default_filter {
+        let filter = tracing_subscriber::EnvFilter::try_from_default_env()
+            .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new(default_filter));
         tracing_subscriber::fmt()
             .with_env_filter(filter)
             .with_writer(std::io::stderr)
@@ -548,8 +619,37 @@ async fn main() -> Result<()> {
         return Ok(());
     }
 
+    if matches!(cli.command, Some(Commands::Lsp)) {
+        return commands::lsp::RicochetLsp::default().spawn();
+    }
+
     // Load or initialize config
     let mut config = Config::load()?;
+
+    let needs_server = !matches!(
+        cli.command,
+        None | Some(
+            Commands::Logout
+                | Commands::Deploy { dry_run: true, .. }
+                | Commands::Config { .. }
+                | Commands::Migrate { .. }
+                | Commands::Detect { .. }
+                | Commands::Init { .. }
+                | Commands::Lsp
+                | Commands::Mcp
+                | Commands::Server { .. }
+                | Commands::SelfUpdate { .. }
+                | Commands::Self_ { .. }
+                | Commands::GenerateDocs
+        )
+    );
+    if needs_server
+        && cli.server.is_none()
+        && config.servers.is_empty()
+        && !ricochet_cli::utils::is_non_interactive()
+    {
+        config.configure_first_server()?;
+    }
 
     // Execute command
     match cli.command {
@@ -582,6 +682,7 @@ async fn main() -> Result<()> {
             dry_run,
             follow,
             lines,
+            update_settings,
             git,
             branch,
             repo_path,
@@ -615,6 +716,11 @@ async fn main() -> Result<()> {
                             commands::deploy::AfterUpload::FollowLogs(lines)
                         } else {
                             commands::deploy::AfterUpload::Exit
+                        },
+                        if update_settings {
+                            item::settings::SettingsSync::Apply
+                        } else {
+                            item::settings::SettingsSync::Warn
                         },
                         cli.format,
                         cli.debug,
@@ -667,6 +773,35 @@ async fn main() -> Result<()> {
         Some(Commands::Config { show_all }) => {
             commands::config::show(&config, show_all, cli.format)?;
         }
+        Some(Commands::Migrate {
+            command: MigrateCommands::Shinyapps { command },
+        }) => match command {
+            ShinyappsCommands::List { account } => {
+                commands::migrate::list(&account, cli.format).await?;
+            }
+            ShinyappsCommands::Pull {
+                apps,
+                all,
+                out,
+                access_type,
+                account,
+            } => {
+                let selection = if all {
+                    commands::migrate::Selection::All
+                } else {
+                    commands::migrate::Selection::Named(apps)
+                };
+                commands::migrate::pull(&account, selection, &out, access_type, cli.format).await?;
+            }
+            ShinyappsCommands::Convert {
+                source,
+                out,
+                name,
+                access_type,
+            } => {
+                commands::migrate::convert(&source, out, name, access_type, cli.format)?;
+            }
+        },
         Some(Commands::Detect { path }) => {
             commands::detect::detect(&path, cli.format)?;
         }
@@ -688,6 +823,10 @@ async fn main() -> Result<()> {
             commands::init::init_rico_toml(&path, overwrite, dry_run, answers, cli.format)?;
         }
 
+        Some(Commands::Lsp) => unreachable!("lsp is served before the config loads"),
+        Some(Commands::Mcp) => {
+            return commands::mcp::serve_mcp(&config, cli.server.as_deref()).await;
+        }
         Some(Commands::App { command }) => match command {
             ItemCommands::Toml { id, path } => {
                 item::toml::get_toml(&config, cli.server.as_deref(), id, path, cli.format).await?;

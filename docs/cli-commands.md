@@ -13,6 +13,13 @@ This document contains the help content for the `ricochet` command-line program.
 * [`ricochet config`↴](#ricochet-config)
 * [`ricochet detect`↴](#ricochet-detect)
 * [`ricochet init`↴](#ricochet-init)
+* [`ricochet migrate`↴](#ricochet-migrate)
+* [`ricochet migrate shinyapps`↴](#ricochet-migrate-shinyapps)
+* [`ricochet migrate shinyapps list`↴](#ricochet-migrate-shinyapps-list)
+* [`ricochet migrate shinyapps pull`↴](#ricochet-migrate-shinyapps-pull)
+* [`ricochet migrate shinyapps convert`↴](#ricochet-migrate-shinyapps-convert)
+* [`ricochet lsp`↴](#ricochet-lsp)
+* [`ricochet mcp`↴](#ricochet-mcp)
 * [`ricochet app`↴](#ricochet-app)
 * [`ricochet app toml`↴](#ricochet-app-toml)
 * [`ricochet app list`↴](#ricochet-app-list)
@@ -71,6 +78,9 @@ Ricochet CLI
 * `config` — Show configuration
 * `detect` — Report deployable content in a directory without writing anything
 * `init` — Initialize a new Ricochet deployment
+* `migrate` — Move content from another hosting service onto Ricochet
+* `lsp` — Check `_ricochet.toml` in an editor, as a language server speaking LSP over stdio
+* `mcp` — Serve the CLI as an MCP server
 * `app` — Manage deployed app items
 * `task` — Manage deployed task items
 * `server` — Manage configured Ricochet servers
@@ -134,7 +144,8 @@ Under `-F json`, deploy writes one JSON event per line. A local deploy reports `
 * `--dry-run` — List the files in a deployment bundle without deploying
 * `-f`, `--follow` — Stream the deployment's logs until it finishes
 * `--lines <LINES>` — Number of latest log lines to keep on screen, up to the terminal height, or `all` to print every line
-* `--git <GIT>` — Deploy from a Git repository instead of a local bundle
+* `--update-settings` — Apply `_ricochet.toml` settings when redeploying an existing item
+* `--git <GIT>` — Deploy from a Git repository instead of a local bundle. Accepts `https://host/owner/repo`, `ssh://git@host/owner/repo` or `git@host:owner/repo`, and a GitHub, GitLab or Forgejo folder URL such as `https://github.com/owner/repo/tree/main/app`, which also sets the branch and path
 * `--branch <BRANCH>` — Git branch to deploy (only with --git)
 * `--path <REPO_PATH>` — Subdirectory within the Git repo containing _ricochet.toml (only with --git)
 * `--config <CONFIG_PATH>` — Path to a local _ricochet.toml to use instead of the one in the repo (only with --git)
@@ -225,6 +236,107 @@ Prompts for each setting not given as a flag. With `--content-type`, `--entrypoi
 * `--entrypoint <ENTRYPOINT>` — Entrypoint, relative to the directory
 * `--name <NAME>` — Content item name
 * `--access-type <ACCESS_TYPE>` — Who can open the item: `private`, `internal` or `external`
+
+
+
+## `ricochet migrate`
+
+Move content from another hosting service onto Ricochet
+
+**Usage:** `ricochet migrate <COMMAND>`
+
+###### **Subcommands:**
+
+* `shinyapps` — Migrate applications from shinyapps.io
+
+
+
+## `ricochet migrate shinyapps`
+
+Migrate applications from shinyapps.io
+
+`list` and `pull` read the account through the token and secret under Account > Tokens on shinyapps.io. Each migrated application becomes a directory with a `_ricochet.toml` and a lockfile, ready for `ricochet deploy`.
+
+**Usage:** `ricochet migrate shinyapps <COMMAND>`
+
+###### **Subcommands:**
+
+* `list` — List the applications of a shinyapps.io account
+* `pull` — Download applications from shinyapps.io and convert each into a deployable directory
+* `convert` — Convert a bundle downloaded from shinyapps.io or Posit Connect into a deployable directory
+
+
+
+## `ricochet migrate shinyapps list`
+
+List the applications of a shinyapps.io account
+
+**Usage:** `ricochet migrate shinyapps list [OPTIONS] --token <TOKEN> --secret <SECRET>`
+
+###### **Options:**
+
+* `--token <TOKEN>` — shinyapps.io token
+* `--secret <SECRET>` — shinyapps.io secret
+* `--account <ACCOUNT>` — Account name, needed only when the token reaches several accounts
+
+
+
+## `ricochet migrate shinyapps pull`
+
+Download applications from shinyapps.io and convert each into a deployable directory
+
+**Usage:** `ricochet migrate shinyapps pull [OPTIONS] --token <TOKEN> --secret <SECRET> [APPS]...`
+
+###### **Arguments:**
+
+* `<APPS>` — Names of the applications to migrate
+
+###### **Options:**
+
+* `--all` — Migrate every application of the account
+* `-o`, `--out <OUT>` — Directory to create one subdirectory per application in
+
+  Default value: `.`
+* `--access-type <ACCESS_TYPE>` — Who can open the migrated items. Defaults to `external` for public applications and `private` otherwise
+* `--token <TOKEN>` — shinyapps.io token
+* `--secret <SECRET>` — shinyapps.io secret
+* `--account <ACCOUNT>` — Account name, needed only when the token reaches several accounts
+
+
+
+## `ricochet migrate shinyapps convert`
+
+Convert a bundle downloaded from shinyapps.io or Posit Connect into a deployable directory
+
+**Usage:** `ricochet migrate shinyapps convert [OPTIONS] <SOURCE>`
+
+###### **Arguments:**
+
+* `<SOURCE>` — Bundle archive (`.tar.gz`), or an extracted bundle directory to convert in place
+
+###### **Options:**
+
+* `-o`, `--out <OUT>` — Directory to extract an archive into. Defaults to the archive's name
+* `-n`, `--name <NAME>` — Content item name. Defaults to the directory name
+* `--access-type <ACCESS_TYPE>` — Who can open the item: `private`, `internal` or `external`
+
+  Default value: `private`
+
+
+
+## `ricochet lsp`
+
+Check `_ricochet.toml` in an editor, as a language server speaking LSP over stdio
+
+**Usage:** `ricochet lsp`
+
+
+
+## `ricochet mcp`
+
+Serve the CLI as an MCP server
+
+**Usage:** `ricochet mcp`
 
 
 
