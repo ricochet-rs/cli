@@ -17,6 +17,13 @@ const RELEASE_NOTES_BASE: &str = "https://github.com/ricochet-rs/cli/releases/ta
 const CHECK_INTERVAL_SECS: u64 = 60 * 60 * 24; // 24 hours
 const MAX_CONSECUTIVE_FAILURES: u32 = 3;
 
+/// Result of a background update check for the caller to apply to its own `Config`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UpdateCheckOutcome {
+    Done,
+    DisableChecks(u32),
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 pub struct UpdateCache {
     pub(crate) last_checked: chrono::DateTime<chrono::Utc>,
@@ -67,41 +74,33 @@ impl UpdateCache {
         Ok(())
     }
 
-    /// Background task: fetch latest version and save to cache.
-    /// On success, resets the failure counter. On failure, increments it.
-    /// After MAX_CONSECUTIVE_FAILURES, auto-disables update checks in the config
-    /// and notifies the user via stderr.
-    pub(crate) async fn check_for_update() -> Option<String> {
-        let previous_failures = Self::load().map(|c| c.consecutive_failures).unwrap_or(0);
+    /// Advance the failure counter and return whether automatic checks should be disabled.
+    fn record_failure(&mut self) -> UpdateCheckOutcome {
+        self.last_checked = chrono::Utc::now();
+        self.consecutive_failures += 1;
+        if self.consecutive_failures >= MAX_CONSECUTIVE_FAILURES {
+            UpdateCheckOutcome::DisableChecks(MAX_CONSECUTIVE_FAILURES)
+        } else {
+            UpdateCheckOutcome::Done
+        }
+    }
+
+    /// Background task: fetch latest version and update only the cache file.
+    pub(crate) async fn check_for_update() -> UpdateCheckOutcome {
+        let previous = Self::load();
 
         match fetch_latest_version().await {
             Ok(latest) => {
-                let cache = Self::for_version(latest.clone());
+                let cache = Self::for_version(latest);
                 let _ = cache.save();
-                if cache.is_update_available() {
-                    Some(latest)
-                } else {
-                    None
-                }
+                UpdateCheckOutcome::Done
             }
             Err(_) => {
-                let failures = previous_failures + 1;
-                let cache = UpdateCache {
-                    last_checked: chrono::Utc::now(),
-                    latest_version: Self::load()
-                        .map(|c| c.latest_version)
-                        .unwrap_or_else(|| CURRENT_VERSION.to_string()),
-                    consecutive_failures: failures,
-                };
+                let mut cache =
+                    previous.unwrap_or_else(|| Self::for_version(CURRENT_VERSION.to_string()));
+                let outcome = cache.record_failure();
                 let _ = cache.save();
-
-                if failures >= MAX_CONSECUTIVE_FAILURES
-                    && let Ok(mut config) = Config::load()
-                {
-                    config.disable_update_checks(MAX_CONSECUTIVE_FAILURES);
-                }
-
-                None
+                outcome
             }
         }
     }
@@ -127,8 +126,10 @@ impl UpdateCache {
 
     /// If the last update check was more than 24h ago (or never), spawn a background
     /// tokio task to fetch the latest version and refresh the cache.
-    /// Returns the JoinHandle so the caller can await it with a timeout.
-    pub fn trigger_background_check(config: &Config) -> Option<tokio::task::JoinHandle<()>> {
+    /// Returns the JoinHandle so the caller can await it and apply any config change.
+    pub fn trigger_background_check(
+        config: &Config,
+    ) -> Option<tokio::task::JoinHandle<UpdateCheckOutcome>> {
         if config.suppresses_update_checks() {
             return None;
         }
@@ -145,9 +146,7 @@ impl UpdateCache {
         };
 
         if should_check {
-            Some(tokio::spawn(async {
-                let _ = Self::check_for_update().await;
-            }))
+            Some(tokio::spawn(Self::check_for_update()))
         } else {
             None
         }
@@ -255,5 +254,22 @@ mod tests {
         let json = r#"{"last_checked":"2026-02-20T00:00:00Z","latest_version":"0.3.0"}"#;
         let loaded: UpdateCache = serde_json::from_str(json).unwrap();
         assert_eq!(loaded.consecutive_failures, 0);
+    }
+
+    #[test]
+    fn test_record_failure_disables_after_threshold() {
+        let mut cache = UpdateCache::for_version(CURRENT_VERSION.to_string());
+
+        assert_eq!(cache.record_failure(), UpdateCheckOutcome::Done);
+        assert_eq!(cache.consecutive_failures, 1);
+
+        assert_eq!(cache.record_failure(), UpdateCheckOutcome::Done);
+        assert_eq!(cache.consecutive_failures, 2);
+
+        assert_eq!(
+            cache.record_failure(),
+            UpdateCheckOutcome::DisableChecks(MAX_CONSECUTIVE_FAILURES)
+        );
+        assert_eq!(cache.consecutive_failures, MAX_CONSECUTIVE_FAILURES);
     }
 }

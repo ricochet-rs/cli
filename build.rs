@@ -1,54 +1,67 @@
-use std::process::Command;
+use std::{path::PathBuf, process::Command};
 
 fn main() {
-    // Set git hash environment variable
     set_git_hash();
 }
 
-fn set_git_hash() {
-    // Check if we're in a git repository and get the short hash
-    let git_hash = Command::new("git")
-        .args(["rev-parse", "--short", "HEAD"])
-        .output()
+fn run_stdout(program: &str, args: &[&str]) -> Option<String> {
+    let output = Command::new(program).args(args).output().ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    String::from_utf8(output.stdout)
         .ok()
-        .and_then(|output| {
-            if output.status.success() {
-                String::from_utf8(output.stdout).ok()
-            } else {
-                None
-            }
-        })
         .map(|s| s.trim().to_string())
-        .unwrap_or_else(|| String::from(""));
+}
 
-    // Check if the current commit has a tag
+fn set_git_hash() {
+    let git_hash = run_stdout("git", &["rev-parse", "--short", "HEAD"]).unwrap_or_default();
+
     let has_tag = Command::new("git")
         .args(["describe", "--exact-match", "--tags", "HEAD"])
         .output()
-        .map(|output| output.status.success())
-        .unwrap_or(false);
+        .is_ok_and(|output| output.status.success());
 
-    // Get build date in YYYY-MM-DD format
-    let build_date = Command::new("date")
-        .args(["+%Y-%m-%d"])
-        .output()
-        .ok()
-        .and_then(|output| {
-            if output.status.success() {
-                String::from_utf8(output.stdout).ok()
-            } else {
-                None
+    let build_date = run_stdout("date", &["+%Y-%m-%d"]).unwrap_or_default();
+
+    println!("cargo:rustc-env=GIT_HASH={git_hash}");
+    println!("cargo:rustc-env=HAS_GIT_TAG={has_tag}");
+    println!("cargo:rustc-env=BUILD_DATE={build_date}");
+
+    // Emit rerun-if-changed only for paths that exist, because `.git` is a file in worktrees.
+    let mut watched = false;
+    if let Some(git_dir) = run_stdout("git", &["rev-parse", "--git-dir"]) {
+        let head = PathBuf::from(&git_dir).join("HEAD");
+        if head.exists() {
+            println!("cargo:rerun-if-changed={}", head.display());
+            watched = true;
+            if let Ok(contents) = std::fs::read_to_string(&head)
+                && let Some(reference) = contents.trim().strip_prefix("ref: ")
+            {
+                let ref_path = PathBuf::from(&git_dir).join(reference);
+                if ref_path.exists() {
+                    println!("cargo:rerun-if-changed={}", ref_path.display());
+                } else if let Some(common_dir) =
+                    run_stdout("git", &["rev-parse", "--git-common-dir"])
+                {
+                    let common_ref = PathBuf::from(&common_dir).join(reference);
+                    if common_ref.exists() {
+                        println!("cargo:rerun-if-changed={}", common_ref.display());
+                    }
+                }
             }
-        })
-        .map(|s| s.trim().to_string())
-        .unwrap_or_else(|| String::from(""));
-
-    // Set the environment variables
-    println!("cargo:rustc-env=GIT_HASH={}", git_hash);
-    println!("cargo:rustc-env=HAS_GIT_TAG={}", has_tag);
-    println!("cargo:rustc-env=BUILD_DATE={}", build_date);
-
-    // Re-run if git HEAD changes
-    println!("cargo:rerun-if-changed=.git/HEAD");
-    println!("cargo:rerun-if-changed=.git/refs/tags");
+        }
+    }
+    if let Some(common_dir) = run_stdout("git", &["rev-parse", "--git-common-dir"]) {
+        let common = PathBuf::from(common_dir);
+        for candidate in [common.join("refs/tags"), common.join("packed-refs")] {
+            if candidate.exists() {
+                println!("cargo:rerun-if-changed={}", candidate.display());
+                watched = true;
+            }
+        }
+    }
+    if !watched {
+        println!("cargo:rerun-if-changed=build.rs");
+    }
 }

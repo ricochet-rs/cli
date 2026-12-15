@@ -1,17 +1,7 @@
+use crate::common::TEST_PUB_PEM;
 use mockito::Server;
-use ricochet_cli::client::RicochetClient;
-use ricochet_cli::config::ServerConfig;
+use ricochet_cli::{client::RicochetClient, config::ServerConfig};
 use url::Url;
-
-const TEST_PUB_PEM: &str = "-----BEGIN RSA PUBLIC KEY-----
-MIIBCgKCAQEAr1XuDE4bFt7TnYqAtiRQ9RvC2sG3s8N8zUsCvhM+mZD7mGTN47bk
-vYxKvp5ShVnM/6XZeCfRQA2TKXnf6dWsRgcZcBMufKHfN9VLNxawLMKHddceHlLA
-rFTwsPE9rU9p5p5uA6zhUnZk/skzWumqZw9WK7Lztbh6fhX9UMYXvaBzCFF1nfTM
-kGl7YkRcwfL4p+1oa7uGFYaRxvBKv6q9/hm7W9Em7H0g4+icc85wkvlzJrghKakp
-5wDkaY8XmSGSiOZr0U8/fPBC4SASPuT5Hy17zZwu7SEYW31JYnRvFoo8bF8N3QxT
-WigXLNxbQJjhAq7Y6mU8h7yF2zWMbFGMqwIDAQAB
------END RSA PUBLIC KEY-----
-";
 
 #[tokio::test]
 async fn fetches_and_parses_public_key() {
