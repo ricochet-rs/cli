@@ -535,10 +535,10 @@ enum ServerCommands {
         /// Set this server as the default
         #[arg(long)]
         default: bool,
-        /// Proxy to reach this server through (http, https, socks5 or socks5h URL)
+        /// Proxy to use when sending requests. Supports http, https, socks5 or socks5h URL.
         #[arg(long, value_name = "URL")]
         proxy: Option<ricochet_cli::config::proxy::ProxyUrl>,
-        /// Comma-separated hosts that bypass the proxy
+        /// Comma-separated hosts to reach without the proxy
         #[arg(long, value_name = "HOSTS", requires = "proxy")]
         no_proxy: Option<ricochet_cli::config::proxy::NoProxy>,
     },

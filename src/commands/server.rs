@@ -16,7 +16,7 @@ pub struct ConfiguredServer {
     pub url: String,
     /// Masked unless the caller asked for the full value.
     pub api_key: Option<String>,
-    /// The proxy URL with its password hidden.
+    /// Proxy URL. Ensure passwords are hidden.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub proxy: Option<String>,
     pub default: bool,
