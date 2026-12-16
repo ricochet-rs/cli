@@ -1,4 +1,5 @@
 use super::auth_ui;
+use crate::config::proxy::ProxyConfig;
 use crate::{OutputFormat, client::RicochetClient, commands::server::mask_api_key, config::Config};
 use anyhow::Result;
 use colored::Colorize;
@@ -93,10 +94,17 @@ pub async fn login(
 
     // Check if already authenticated with this server
     let server_config = config.resolve_server(server_ref).ok();
+    let proxy = server_config
+        .as_ref()
+        .and_then(|server| server.proxy.as_ref());
     if let Some(ref sc) = server_config
         && let Some(ref existing_key) = sc.api_key
     {
-        let client = RicochetClient::new_with_key(server_url.to_string(), existing_key.clone())?;
+        let client = RicochetClient::new_with_key(
+            server_url.to_string(),
+            existing_key.clone(),
+            sc.proxy.as_ref(),
+        )?;
         let existing_key_valid = client.validate_key().await.unwrap_or_else(|err| {
             tracing::debug!(error = format!("{err:#}"), "existing api key check failed");
             false
@@ -128,8 +136,15 @@ pub async fn login(
 
     // If an API key was provided directly, try to validate it
     if let Some(key) = api_key {
-        return validate_and_save_key(config, server_url.clone(), key, server_name.clone(), format)
-            .await;
+        return validate_and_save_key(
+            config,
+            server_url.clone(),
+            proxy,
+            key,
+            server_name.clone(),
+            format,
+        )
+        .await;
     }
 
     if flow == LoginFlow::Browser && is_headless() {
@@ -149,11 +164,11 @@ pub async fn login(
                 .underline()
         );
         let key = read_pasted_key()?;
-        return validate_and_save_key(config, server_url, key, server_name, format).await;
+        return validate_and_save_key(config, server_url, proxy, key, server_name, format).await;
     }
 
     // Use OAuth with local callback server
-    oauth_login_with_callback(config, server_url, server_name, format).await?;
+    oauth_login_with_callback(config, server_url, proxy, server_name, format).await?;
 
     Ok(())
 }
@@ -199,6 +214,7 @@ fn resolve_login_server(
 async fn oauth_login_with_callback(
     config: &mut Config,
     server: url::Url,
+    proxy: Option<&ProxyConfig>,
     server_name: Option<String>,
     format: OutputFormat,
 ) -> Result<()> {
@@ -319,12 +335,26 @@ async fn oauth_login_with_callback(
                 "\n{} Received API key directly from server!",
                 symbols::check_mark().to_string().green().bold()
             );
-            validate_and_save_key(config, server.clone(), token, server_name.clone(), format)
-                .await?;
+            validate_and_save_key(
+                config,
+                server.clone(),
+                proxy,
+                token,
+                server_name.clone(),
+                format,
+            )
+            .await?;
         } else {
             // Session token - use it to create API key
-            create_api_key_with_session(config, server.clone(), token, server_name.clone(), format)
-                .await?;
+            create_api_key_with_session(
+                config,
+                server.clone(),
+                proxy,
+                token,
+                server_name.clone(),
+                format,
+            )
+            .await?;
         }
     } else {
         // Fall back to manual entry
@@ -341,7 +371,7 @@ async fn oauth_login_with_callback(
 
         let key = read_pasted_key()?;
 
-        validate_and_save_key(config, server, key, server_name, format).await?;
+        validate_and_save_key(config, server, proxy, key, server_name, format).await?;
     }
 
     Ok(())
@@ -350,13 +380,14 @@ async fn oauth_login_with_callback(
 async fn create_api_key_with_session(
     config: &mut Config,
     server: Url,
+    proxy: Option<&ProxyConfig>,
     session_token: String,
     server_name: Option<String>,
     format: OutputFormat,
 ) -> Result<()> {
     eprintln!("\n{}", "Creating API key using session...".dimmed());
 
-    let client = reqwest::Client::builder()
+    let client = crate::client::http_client_builder(proxy)?
         .timeout(std::time::Duration::from_secs(10))
         .build()?;
 
@@ -522,12 +553,13 @@ fn is_headless() -> bool {
 async fn validate_and_save_key(
     config: &mut Config,
     server: url::Url,
+    proxy: Option<&ProxyConfig>,
     key: String,
     server_name: Option<String>,
     format: OutputFormat,
 ) -> Result<()> {
     eprintln!("\n{}", "Validating credentials...".dimmed());
-    let client = RicochetClient::new_with_key(server.to_string(), key.clone())?;
+    let client = RicochetClient::new_with_key(server.to_string(), key.clone(), proxy)?;
 
     match client.validate_key().await {
         Ok(true) => {
@@ -733,6 +765,7 @@ mod tests {
             ServerConfig {
                 url: Url::parse("https://ricochet.example.com").expect("valid URL"),
                 api_key: None,
+                proxy: None,
             },
         );
         let config = Config {

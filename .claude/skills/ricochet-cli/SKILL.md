@@ -76,6 +76,16 @@ Server resolution runs in this order:
 `RICOCHET_API_KEY` replaces the stored key for whichever server was resolved.
 An unknown `-S` value fails with `Server '<name>' not found` and lists the configured profiles.
 
+Requests honor `HTTPS_PROXY`, `ALL_PROXY` and `NO_PROXY`, and on macOS and Windows the system proxy settings.
+Configure a proxy for a server profile via the `--proxy` argument when calling `ricochet server add`.
+`http`, `https`, `socks5` and `socks5h` URLs are accepted and take precedence over the environment variables.
+
+```sh
+ricochet server add production https://ricochet.example.com --proxy socks5h://127.0.0.1:1055 --no-proxy localhost
+```
+
+Use `ricochet login --debug` to see how a request was proxied.
+
 ## Describe the content item
 
 Every deployable directory holds a `_ricochet.toml` next to its package lockfile.

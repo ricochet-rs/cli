@@ -27,6 +27,7 @@ fn create_multi_server_config() -> Config {
         ServerConfig {
             url: Url::parse("https://prod.ricochet.com").expect("valid URL"),
             api_key: Some("rico_prod_key".to_string()),
+            proxy: None,
         },
     );
     servers.insert(
@@ -34,6 +35,7 @@ fn create_multi_server_config() -> Config {
         ServerConfig {
             url: Url::parse("https://staging.ricochet.com").expect("valid URL"),
             api_key: Some("rico_staging_key".to_string()),
+            proxy: None,
         },
     );
     servers.insert(
@@ -41,6 +43,7 @@ fn create_multi_server_config() -> Config {
         ServerConfig {
             url: Url::parse("http://localhost:3000").expect("valid URL"),
             api_key: None,
+            proxy: None,
         },
     );
     Config {
