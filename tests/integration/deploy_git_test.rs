@@ -1,23 +1,7 @@
+use crate::common::{mock_valid_key, test_config};
 use mockito::{Matcher, Server};
 use ricochet_cli::OutputFormat;
 use serde_json::json;
-use url::Url;
-
-fn test_config(server: &Server) -> ricochet_cli::config::Config {
-    ricochet_cli::config::Config::for_test(
-        Url::parse(&server.url()).unwrap(),
-        Some("test_api_key".to_string()),
-    )
-}
-
-// Every command runs a preflight check against this endpoint before doing
-// anything else.
-fn mock_valid_key(server: &mut Server) -> mockito::Mock {
-    server
-        .mock("GET", "/api/v0/check_key")
-        .with_status(200)
-        .create()
-}
 
 #[tokio::test]
 async fn test_deploy_git_success_minimal() {

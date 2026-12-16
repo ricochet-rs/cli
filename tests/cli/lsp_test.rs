@@ -161,7 +161,7 @@ impl LspSession {
                 let _ = self.child.kill();
                 panic!("the server did not exit within {TIMEOUT:?}");
             }
-            thread::sleep(Duration::from_millis(20));
+            thread::sleep(Duration::from_millis(2));
         }
     }
 }

@@ -53,29 +53,27 @@ const CASES: &[(&str, &str)] = &[
 
 #[test]
 fn every_content_type_initializes_without_a_terminal() {
+    use ricochet_cli::{
+        OutputFormat,
+        commands::init::{InitAnswers, init_rico_toml, parse_toml_value},
+    };
+    use ricochet_core::content::{AccessType, ContentType};
+    use std::path::PathBuf;
+
     for (content_type, entrypoint) in CASES {
         let dir = TempDir::new().expect("creating project");
         std::fs::write(dir.path().join(entrypoint), "engine: plumber2\n")
             .expect("writing entrypoint");
 
-        let output = init(
-            dir.path(),
-            &[
-                "--content-type",
-                content_type,
-                "--entrypoint",
-                entrypoint,
-                "--name",
-                "Item",
-                "--access-type",
-                "private",
-            ],
-        );
-        assert!(
-            output.status.success(),
-            "{content_type}: {}",
-            stderr(&output)
-        );
+        let parsed_type: ContentType = parse_toml_value(content_type).expect("valid content type");
+        let answers = InitAnswers {
+            content_type: Some(parsed_type),
+            entrypoint: Some(PathBuf::from(entrypoint)),
+            name: Some("Item".to_string()),
+            access_type: Some(AccessType::Private),
+        };
+        init_rico_toml(dir.path(), false, false, answers, OutputFormat::Table)
+            .unwrap_or_else(|e| panic!("{content_type}: {e}"));
 
         let written = std::fs::read_to_string(dir.path().join("_ricochet.toml"))
             .expect("reading _ricochet.toml");

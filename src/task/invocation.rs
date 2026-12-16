@@ -10,6 +10,14 @@ use std::time::{Duration, Instant};
 
 const POLL_INTERVAL: Duration = Duration::from_secs(2);
 
+fn poll_interval() -> Duration {
+    std::env::var("RICOCHET_POLL_INTERVAL_MS")
+        .ok()
+        .and_then(|value| value.parse::<u64>().ok())
+        .map(Duration::from_millis)
+        .unwrap_or(POLL_INTERVAL)
+}
+
 /// How long `wait` keeps retrying status checks that fail in a row.
 const RETRY_WINDOW: Duration = Duration::from_secs(30);
 
@@ -122,6 +130,7 @@ pub async fn wait(client: &RicochetClient, id: &str, invocation_id: &str) -> Res
     spinner.set_message(waiting.clone());
     spinner.enable_steady_tick(Duration::from_millis(100));
 
+    let poll_interval = poll_interval();
     let mut failing_since: Option<Instant> = None;
     let outcome = loop {
         match client.get_invocation(id, invocation_id).await {
@@ -138,7 +147,7 @@ pub async fn wait(client: &RicochetClient, id: &str, invocation_id: &str) -> Res
             }
             Err(e) => break Err(e),
         }
-        tokio::time::sleep(POLL_INTERVAL).await;
+        tokio::time::sleep(poll_interval).await;
     };
     spinner.finish_and_clear();
     outcome

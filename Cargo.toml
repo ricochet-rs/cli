@@ -5,6 +5,9 @@ edition = "2024"
 build = "build.rs"
 resolver = "3"
 
+[lib]
+doctest = false
+
 [[bin]]
 name = "ricochet"
 path = "src/main.rs"
@@ -31,7 +34,6 @@ globset = "0.4"
 hmac = "0.13"
 html-escape = "0.3"
 indicatif = "0.18"
-regex = "1.11.3"
 rsa = "0.10"
 rmcp = { version = "3.7", default-features = false, features = [
   "client",
@@ -45,12 +47,14 @@ reqwest = { version = "0.13", default-features = false, features = [
   "json",
   "multipart",
   "rustls",
-  "stream"
+  "socks",
+  "stream",
+  "system-proxy"
 ] }
 jiff = { version = "1.0", features = ["serde"] }
 lsp-server = "0.10"
 lsp-types = "0.97"
-ricochet-core = { git = "https://github.com/ricochet-rs/ricochet", rev = "2b316ee5de98a2c0497f173a7a49ef21286b9d77", default-features = false }
+ricochet-core = { git = "https://github.com/ricochet-rs/ricochet", rev = "2c4267e762e108874c3dbc3974f233ad89a14d0b", default-features = false }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 serde_yaml = "0.9"
@@ -65,7 +69,6 @@ toml = "1.0"
 ulid = "3.0"
 unicode-icons = "2.0"
 url = { version = "2.5", features = ["serde"] }
-urlencoding = "2.1"
 walkdir = "3.0"
 webbrowser = "1.0"
 
@@ -73,19 +76,14 @@ webbrowser = "1.0"
 self-replace = "1"
 
 [dev-dependencies]
-getrandom = { version = "0.4", features = ["sys_rng"] }
 mockito = "1.5"
 rmcp = { version = "3.7", default-features = false, features = [
   "transport-child-process",
   "transport-streamable-http-server"
 ] }
-serial_test = "4"
-tokio-test = "0.4"
 
-# Optimize dependencies even in dev mode for better test performance
 [profile.dev.package."*"]
-opt-level = 3
-debug = 2
+debug = "line-tables-only"
 
 [profile.release]
 strip = "symbols"

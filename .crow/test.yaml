@@ -36,7 +36,6 @@ steps:
     image: reg.ricochet.rs/docker.io/library/rust:1.100
     depends_on: cache
     environment:
-      SQLX_OFFLINE: true
       CARGO_HOME: ${CI_WORKSPACE}/.cache/cargo
       GITHUB_TOKEN:
         from_secret: ricochet_bot_token
@@ -47,3 +46,4 @@ steps:
       - git config --global url."https://$GITHUB_TOKEN@github.com/".insteadOf "https://github.com/"
       # test
       - cargo test -q --all-features --workspace
+      - sccache --show-stats
