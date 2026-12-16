@@ -537,10 +537,10 @@ enum ServerCommands {
         default: bool,
         /// Proxy to reach this server through (http, https, socks5 or socks5h URL)
         #[arg(long, value_name = "URL")]
-        proxy: Option<ricochet_core::config::proxy::ProxyUrl>,
+        proxy: Option<ricochet_cli::config::proxy::ProxyUrl>,
         /// Comma-separated hosts that bypass the proxy
         #[arg(long, value_name = "HOSTS", requires = "proxy")]
-        no_proxy: Option<ricochet_core::config::proxy::NoProxy>,
+        no_proxy: Option<ricochet_cli::config::proxy::NoProxy>,
     },
     /// Remove a server
     Remove {
@@ -1197,7 +1197,7 @@ async fn main() -> Result<()> {
                     proxy,
                     no_proxy,
                 } => {
-                    let proxy = proxy.map(|url| ricochet_core::config::proxy::ProxyConfig {
+                    let proxy = proxy.map(|url| ricochet_cli::config::proxy::ProxyConfig {
                         url,
                         no_proxy: no_proxy.unwrap_or_default(),
                     });

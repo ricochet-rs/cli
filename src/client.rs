@@ -1,12 +1,9 @@
-use crate::config::{ServerConfig, parse_server_url};
+use crate::config::{ServerConfig, parse_server_url, proxy::ProxyConfig};
 use anyhow::{Context, Result};
 use colored::Colorize;
 use reqwest::{Client, ClientBuilder, NoProxy, Proxy, Response, StatusCode};
 use ricochet_core::{
-    config::{
-        git::{GitCredential, GitProtocol, GitRepo},
-        proxy::ProxyConfig,
-    },
+    config::git::{GitCredential, GitProtocol, GitRepo},
     content::{ContentItem, OwnershipScope},
     events::RestoreState,
 };

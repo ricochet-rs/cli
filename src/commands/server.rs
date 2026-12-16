@@ -1,3 +1,4 @@
+use crate::config::proxy::ProxyConfig;
 use crate::{
     OutputFormat,
     config::{Config, parse_server_url},
@@ -6,7 +7,6 @@ use anyhow::Result;
 use colored::Colorize;
 use comfy_table::{Cell, Color, Table, presets::UTF8_FULL};
 use dialoguer::{Confirm, theme::ColorfulTheme};
-use ricochet_core::config::proxy::ProxyConfig;
 use serde::Serialize;
 
 /// A configured server, as `server list` and `config` report it.

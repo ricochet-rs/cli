@@ -1,5 +1,7 @@
+pub mod proxy;
+
 use anyhow::{Context, Result};
-use ricochet_core::config::proxy::ProxyConfig;
+use proxy::ProxyConfig;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::PathBuf;

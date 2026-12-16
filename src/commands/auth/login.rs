@@ -1,9 +1,9 @@
 use super::auth_ui;
+use crate::config::proxy::ProxyConfig;
 use crate::{OutputFormat, client::RicochetClient, commands::server::mask_api_key, config::Config};
 use anyhow::Result;
 use colored::Colorize;
 use dialoguer::Password;
-use ricochet_core::config::proxy::ProxyConfig;
 use serde::{Deserialize, Serialize};
 use std::{io::IsTerminal, sync::Arc};
 use tokio::sync::{Mutex, oneshot};
