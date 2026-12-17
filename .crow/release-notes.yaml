@@ -16,9 +16,12 @@ when:
   - event: tag
   - event: manual
 
+# Optional, so a manual run still starts while the tag-only build workflows are absent.
 depends_on:
-  - binaries
-  - binaries-mac
+  - name: binaries
+    optional: true
+  - name: binaries-mac
+    optional: true
 
 labels:
   agent: thumper
