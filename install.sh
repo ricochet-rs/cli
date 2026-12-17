@@ -4,7 +4,7 @@
 
 set -e
 
-VERSION="${RICOCHET_VERSION:-1.5.0}"
+VERSION="${RICOCHET_VERSION:-1.6.0}"
 GITHUB_RELEASES_BASE="https://github.com/ricochet-rs/cli/releases/download/v${VERSION}"
 S3_BASE_URL="https://dl.ricochet.rs/ricochet-cli/v${VERSION}"
 
