@@ -128,7 +128,7 @@ steps:
         ATTEMPT=1
         while :; do
           PAYLOAD=$(jq -n --slurpfile messages /tmp/messages.json \
-            '{model: "claude-sonnet-4-5", max_tokens: 4096, messages: $messages[0]}')
+            '{model: "claude-sonnet-5-5", max_tokens: 4096, messages: $messages[0]}')
 
           # Call Anthropic API
           HTTP_CODE=$(curl -s -o /tmp/api-response.json -w '%{http_code}' \
