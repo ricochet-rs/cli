@@ -147,7 +147,8 @@ steps:
             exit 1
           fi
 
-          REWRITTEN=$(jq -r '.content[0].text' /tmp/api-response.json)
+          # Thinking blocks come before the text, so join the text blocks
+          REWRITTEN=$(jq -r '[.content[] | select(.type == "text") | .text] | join("")' /tmp/api-response.json)
 
           if [ -z "$REWRITTEN" ] || [ "$REWRITTEN" = "null" ]; then
             echo "Error: AI rewrite returned empty content" >&2
@@ -190,10 +191,10 @@ steps:
 
           ATTEMPT=$((ATTEMPT + 1))
           jq \
-            --arg previous "$REWRITTEN" \
+            --slurpfile response /tmp/api-response.json \
             --rawfile report /tmp/checks.txt \
             '. + [
-              {role: "assistant", content: $previous},
+              {role: "assistant", content: $response[0].content},
               {role: "user", content: ("The docs Vale and readability checks rejected these release notes:\n\n" + $report + "\n\nFix every reported problem and return the complete corrected release notes under the same rules, keeping every user-visible change. Format commands, subcommands, flags, and file names as inline code, since Vale spell-checks plain and bold text.")}
             ]' /tmp/messages.json > /tmp/messages.next
           mv /tmp/messages.next /tmp/messages.json
