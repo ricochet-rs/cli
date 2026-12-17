@@ -62,7 +62,7 @@ function Add-DirectoryToUserPath {
 }
 
 # Configuration
-$Version = if ($env:RICOCHET_VERSION) { $env:RICOCHET_VERSION } else { "1.6.0" }
+$Version = if ($env:RICOCHET_VERSION) { $env:RICOCHET_VERSION } else { "1.6.1" }
 $InstallDir = if ($env:RICOCHET_INSTALL_DIR) { $env:RICOCHET_INSTALL_DIR } else { "$HOME\bin" }
 $GithubReleasesBase = "https://github.com/ricochet-rs/cli/releases/download/v$Version"
 
