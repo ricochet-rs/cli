@@ -29,7 +29,7 @@ labels:
 steps:
   'Generate and publish release notes':
     # Bun runs the docs repo's readability and semantic-break scripts
-    image: reg.ricochet.rs/docker.io/oven/bun:1.4-alpine
+    image: reg.ricochet.rs/docker.io/oven/bun:1.5-alpine
     environment:
       ANTHROPIC_API_KEY:
         from_secret: anthropic-api-key
