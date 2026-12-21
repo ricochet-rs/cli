@@ -85,6 +85,7 @@ The project depends on two private Ricochet libraries:
 - `ricochet-auth` - Authentication utilities
 
 These are currently pulled from Git with SSH access. For local development, they can be overridden with local paths in Cargo.toml.
+Pin the `ricochet-core` rev to a commit on the ricochet `main` branch, never a pull-request branch head, because the homebrew-tap formula clones the repository and cannot check out a commit that a squash merge left unreachable, so the bottle build fails.
 
 ### Configuration
 

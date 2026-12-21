@@ -99,6 +99,30 @@ steps:
           echo "✓ CLI documentation is up-to-date"
         fi
 
+  ricochet-core-rev:
+    image: reg.ricochet.rs/docker.io/library/alpine:3.25
+    depends_on: []
+    environment:
+      GITHUB_TOKEN:
+        from_secret: ricochet_bot_token
+    commands:
+      - apk add -q --no-cache git
+      - git config --global url."https://$GITHUB_TOKEN@github.com/".insteadOf "https://github.com/"
+      # The homebrew-tap formula clones ricochet and checks out this rev, which fails
+      # for a commit that only a deleted pull-request branch reached.
+      - |
+        REV=$(grep -A2 'name = "ricochet-core"' Cargo.lock | sed -n 's/^source = "git+.*#\([0-9a-f]\{40\}\)"$/\1/p')
+        if [ -z "$REV" ]; then
+          echo "Error: no ricochet-core git rev in Cargo.lock" >&2
+          exit 1
+        fi
+        git clone -q --bare --filter=tree:0 --single-branch --branch main https://github.com/ricochet-rs/ricochet.git /tmp/ricochet.git
+        if ! GIT_NO_LAZY_FETCH=1 git -C /tmp/ricochet.git merge-base --is-ancestor "$REV" main 2>/dev/null; then
+          echo "Error: ricochet-core $REV is not on the ricochet main branch. Pin a commit on main." >&2
+          exit 1
+        fi
+        echo "ricochet-core $REV is on ricochet main"
+
   commitlint:
     when:
       - event: pull_request
