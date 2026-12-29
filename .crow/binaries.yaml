@@ -96,6 +96,7 @@ steps:
 
             # Compress this binary immediately
             (cd "$outdir" && tar -czvf "$new_name.tar.gz" "$new_name" --remove-files)
+            (cd "$outdir" && sha256sum "$new_name.tar.gz" > "$new_name.tar.gz.sha256")
             echo -e "Compressed $new_name.tar.gz"
           fi
         done
@@ -180,8 +181,10 @@ steps:
 
   'Create release':
     image: reg.ricochet.rs/docker.io/woodpeckerci/plugin-release:1.0.0
+    # Publishing the release makes 'ricochet self update' download from dl.ricochet.rs.
     depends_on:
       - changelog
+      - 'Upload to S3'
     settings:
       note: CHANGELOG.md
       overwrite: true

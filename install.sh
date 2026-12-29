@@ -5,8 +5,7 @@
 set -e
 
 VERSION="${RICOCHET_VERSION:-1.6.1}"
-GITHUB_RELEASES_BASE="https://github.com/ricochet-rs/cli/releases/download/v${VERSION}"
-S3_BASE_URL="https://dl.ricochet.rs/ricochet-cli/v${VERSION}"
+BASE_URL="https://dl.ricochet.rs/ricochet-cli/v${VERSION}"
 
 # Detect OS and architecture
 OS="$(uname -s)"
@@ -40,12 +39,10 @@ case "${OS}" in
             arm64|aarch64)
                 TARBALL="ricochet-${VERSION}-darwin-arm64.tar.gz"
                 BINARY_NAME="ricochet"
-                BASE_URL="${S3_BASE_URL}"
                 ;;
             x86_64)
                 TARBALL="ricochet-${VERSION}-darwin-x86_64.tar.gz"
                 BINARY_NAME="ricochet"
-                BASE_URL="${S3_BASE_URL}"
                 ;;
             *)
                 echo "Unsupported macOS architecture: ${ARCH}"
@@ -58,12 +55,10 @@ case "${OS}" in
             x86_64)
                 TARBALL="ricochet-${VERSION}-linux-x86_64.tar.gz"
                 BINARY_NAME="ricochet-${VERSION}-linux-x86_64"
-                BASE_URL="${GITHUB_RELEASES_BASE}"
                 ;;
             aarch64|arm64)
                 TARBALL="ricochet-${VERSION}-linux-aarch64.tar.gz"
                 BINARY_NAME="ricochet-${VERSION}-linux-aarch64"
-                BASE_URL="${GITHUB_RELEASES_BASE}"
                 ;;
             *)
                 echo "Unsupported Linux architecture: ${ARCH}"
@@ -76,7 +71,6 @@ case "${OS}" in
             x86_64|x86-64)
                 TARBALL="ricochet-${VERSION}-windows-x86_64.exe.tar.gz"
                 BINARY_NAME="ricochet-${VERSION}-windows-x86_64.exe"
-                BASE_URL="${GITHUB_RELEASES_BASE}"
                 ;;
             *)
                 echo "Unsupported Windows architecture: ${ARCH}"

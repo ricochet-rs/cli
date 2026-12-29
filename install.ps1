@@ -64,7 +64,7 @@ function Add-DirectoryToUserPath {
 # Configuration
 $Version = if ($env:RICOCHET_VERSION) { $env:RICOCHET_VERSION } else { "1.6.1" }
 $InstallDir = if ($env:RICOCHET_INSTALL_DIR) { $env:RICOCHET_INSTALL_DIR } else { "$HOME\bin" }
-$GithubReleasesBase = "https://github.com/ricochet-rs/cli/releases/download/v$Version"
+$BaseUrl = "https://dl.ricochet.rs/ricochet-cli/v$Version"
 
 # Detect architecture
 $Arch = $env:PROCESSOR_ARCHITECTURE
@@ -76,7 +76,7 @@ if ($Arch -eq "AMD64" -or $Arch -eq "x64") {
     exit 1
 }
 
-$Url = "$GithubReleasesBase/$Tarball"
+$Url = "$BaseUrl/$Tarball"
 
 Write-Host "Installing Ricochet CLI v$Version (Windows $Arch)..." -ForegroundColor Cyan
 

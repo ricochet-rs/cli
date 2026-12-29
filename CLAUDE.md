@@ -122,7 +122,7 @@ CI pipelines are in `.crow/` (Crow/Woodpecker CI):
 On a tagged release, the `binaries.yaml` pipeline:
 
 1. Updates `Cargo.toml` version from the tag, regenerates `Cargo.lock`
-2. Builds binaries, uploads to S3, creates GitHub release
+2. Builds binaries, uploads each tarball with a `.sha256` file to S3 (served as `dl.ricochet.rs`), creates GitHub release
 3. Bumps version in `install.sh` and `install.ps1`, commits and pushes to main
 4. Triggers the `homebrew-tap` repo's `update-formula` workflow
 
@@ -143,5 +143,6 @@ On a tagged release, the `binaries.yaml` pipeline:
 - Spawn the CLI from a `ricochet mcp` tool instead of calling a command function that prints, or you write into the MCP channel on stdout
 - Validate input with the `ricochet-core` type the server parses it with, such as `CronSchedule`, rather than a local parser, or the CLI accepts values the server rejects with a 400
 - The CLI ships independently of the server; a new API query parameter is silently ignored by servers that predate it, so detect support from a field in the response rather than assuming the request was honored
+- Keep the Linux and Windows tarballs on the GitHub release, because `ricochet self update` in CLI 1.6.1 and earlier downloads them from there
 - Exercise `install.ps1` in the `mcr.microsoft.com/powershell` container with `PROCESSOR_ARCHITECTURE` and `RICOCHET_INSTALL_DIR` set; the registry and PATH writes are unavailable on Linux, so that run covers only the fallback branch
 - Exercise the `install.sh` Windows branch by putting a `uname` stub that reports `MINGW64_NT-10.0` ahead of the real one on `PATH`

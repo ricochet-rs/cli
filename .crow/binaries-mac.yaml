@@ -164,6 +164,7 @@ steps:
             tarball_name="$bottle_name.tar.gz"
             abs_outdir=$(cd "$outdir" && pwd)
             (cd "$bottle_dir/ricochet/$VERSION/bin" && gtar -czf "$abs_outdir/$tarball_name" ricochet)
+            (cd "$outdir" && shasum -a 256 "$tarball_name" > "$tarball_name.sha256")
 
             # Clean up temporary bottle directory
             rm -rf "$bottle_dir"

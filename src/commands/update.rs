@@ -13,14 +13,9 @@ fn download_url(version: &str) -> Result<String> {
         all(target_os = "linux", target_arch = "x86_64"),
         all(target_os = "linux", target_arch = "aarch64"),
         all(target_os = "windows", target_arch = "x86_64"),
+        target_os = "macos",
     ))]
-    let base = format!(
-        "https://github.com/ricochet-rs/cli/releases/download/v{}",
-        version
-    );
-
-    #[cfg(target_os = "macos")]
-    let base = format!("https://dl.ricochet.rs/ricochet-cli/v{}", version);
+    let base = format!("https://dl.ricochet.rs/ricochet-cli/v{version}");
 
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     return Ok(format!("{}/ricochet-{}-linux-x86_64.tar.gz", base, version));
