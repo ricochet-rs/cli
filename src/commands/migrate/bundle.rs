@@ -8,6 +8,7 @@ use colored::Colorize;
 use ricochet_core::{
     content::{AccessType, Content, ContentItem, ContentType},
     language::{Language, LanguageConfig, Package},
+    renv::{RenvLock, RenvPackage, RenvRVersion, RenvRepository},
     settings::ServeSettings,
 };
 use serde::{Deserialize, Serialize};
@@ -84,55 +85,6 @@ struct PythonPackageManager {
 struct ManifestQuarto {
     #[serde(default)]
     engines: Vec<String>,
-}
-
-/// A minimal `renv.lock`.
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "PascalCase")]
-struct RenvLock {
-    r: RenvR,
-    packages: BTreeMap<String, RenvPackage>,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "PascalCase")]
-struct RenvR {
-    version: String,
-    repositories: Vec<RenvRepository>,
-}
-
-#[derive(Debug, Serialize, PartialEq)]
-struct RenvRepository {
-    #[serde(rename = "Name")]
-    name: String,
-    #[serde(rename = "URL")]
-    url: String,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "PascalCase")]
-struct RenvPackage {
-    package: String,
-    version: String,
-    source: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    repository: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    remote_type: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    remote_host: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    remote_username: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    remote_repo: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    remote_ref: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    remote_sha: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    remote_url: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    remote_subdir: Option<String>,
 }
 
 /// The source of an R package.
@@ -274,6 +226,8 @@ impl Manifest {
                 remote_sha: None,
                 remote_url: None,
                 remote_subdir: None,
+                requirements: None,
+                hash: None,
             };
             match PackageOrigin::from(package) {
                 PackageOrigin::Repository {
@@ -282,7 +236,7 @@ impl Manifest {
                 } => {
                     let url = url.unwrap_or_else(|| DEFAULT_CRAN.to_string());
                     let entry = RenvRepository {
-                        name: repository.clone(),
+                        name: Some(repository.clone()),
                         url: url.trim_end_matches('/').to_string(),
                     };
                     if !repositories
@@ -318,14 +272,14 @@ impl Manifest {
             packages.insert(name.clone(), locked);
         }
         let cran = RenvRepository {
-            name: "CRAN".to_string(),
+            name: Some("CRAN".to_string()),
             url: DEFAULT_CRAN.to_string(),
         };
         if !repositories.iter().any(|known| known.name == cran.name) {
             repositories.push(cran);
         }
         let lock = RenvLock {
-            r: RenvR {
+            r: RenvRVersion {
                 version,
                 repositories,
             },
@@ -687,7 +641,7 @@ mod tests {
           "description": {
             "Package": "gh.pkg", "Version": "0.1.0", "RemoteType": "github",
             "RemoteHost": "api.github.com", "RemoteUsername": "acme", "RemoteRepo": "gh.pkg",
-            "RemoteRef": "main", "RemoteSha": "abc123"
+            "RemoteRef": "main", "RemoteSha": "abc123", "RemoteSubdir": "pkgs/gh"
           }
         },
         "cb.pkg": {
@@ -749,12 +703,18 @@ mod tests {
         assert_eq!(lock["Packages"]["BiocGenerics"]["Source"], "Bioconductor");
         assert_eq!(lock["Packages"]["gh.pkg"]["Source"], "GitHub");
         assert_eq!(lock["Packages"]["gh.pkg"]["RemoteSha"], "abc123");
+        assert_eq!(lock["Packages"]["gh.pkg"]["RemoteSubdir"], "pkgs/gh");
         assert_eq!(lock["Packages"]["cb.pkg"]["Source"], "Git");
         assert_eq!(
             lock["Packages"]["cb.pkg"]["RemoteUrl"],
             "https://codeberg.org/acme/cb.pkg.git"
         );
-        assert_eq!(lock["Packages"]["mine"]["Repository"], "CRAN");
+        assert_eq!(
+            lock["Packages"]["mine"],
+            serde_json::json!({
+                "Package": "mine", "Version": "0.0.1", "Source": "Repository", "Repository": "CRAN"
+            })
+        );
     }
 
     #[test]

@@ -2330,7 +2330,7 @@ dependencies = [
 [[package]]
 name = "ricochet-core"
 version = "0.28.0"
-source = "git+https://github.com/ricochet-rs/ricochet?rev=0626fdf8a7b3ed910a9e4bf98689776f8317eaa5#0626fdf8a7b3ed910a9e4bf98689776f8317eaa5"
+source = "git+https://github.com/ricochet-rs/ricochet?rev=8a61a54c1cf955dcb6a715d8b4c2cc8ead8793dc#8a61a54c1cf955dcb6a715d8b4c2cc8ead8793dc"
 dependencies = [
  "anyhow",
  "base64 0.23.0",
