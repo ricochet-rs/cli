@@ -12,8 +12,10 @@ clone:
     settings:
       tags: true
 
+# The condition matches the one in binaries.yaml.
 when:
   - event: tag
+    evaluate: 'not (CI_COMMIT_MESSAGE startsWith "chore: bump version to ")'
   - event: manual
 
 # Optional, so a manual run still starts while the tag-only build workflows are absent.

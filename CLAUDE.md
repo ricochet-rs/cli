@@ -126,6 +126,8 @@ On a tagged release, the `binaries.yaml` pipeline:
 3. Bumps version in `install.sh` and `install.ps1`, commits and pushes to main
 4. Triggers the `homebrew-tap` repo's `update-formula` workflow
 
+The release workflows skip a tag on a `chore: bump version to` commit, so restart the original tag pipeline to retry a failed release instead of tagging the bump commit again.
+
 ### Development Notes
 
 - Git hooks use **prek** (`prek.toml`), not pre-commit; hooks should mirror the checks in `.crow/lint.yaml`

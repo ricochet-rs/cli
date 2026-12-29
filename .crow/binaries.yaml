@@ -1,5 +1,7 @@
+# 'Push bump and tag' moves the tag to the bump commit, which must not start a second release.
 when:
   - event: tag
+    evaluate: 'not (CI_COMMIT_MESSAGE startsWith "chore: bump version to ")'
   - event: deployment
 
 labels:
@@ -128,19 +130,17 @@ steps:
         git fetch origin-push main
 
         # If 'bump' didn't create a commit, nothing to push.
-        if [ "$(git rev-parse HEAD)" = "$(git rev-parse origin-push/main)" ]; then
+        if git merge-base --is-ancestor HEAD origin-push/main; then
           echo "==> No bump commit to push (Cargo.toml already at v${CI_COMMIT_TAG#v})"
           exit 0
         fi
 
-        # Rebase the bump commit onto latest main (handles a race where main
-        # advanced between the user's tag push and this step). Then push and
-        # force-update the tag to the rebased bump commit.
-        git rebase origin-push/main
+        # Merge instead of rebasing if main advanced, so the tag stays on the commit that was built.
+        git checkout -B release-main origin-push/main
+        git merge -m "chore: merge version bump for $CI_COMMIT_TAG" "$CI_COMMIT_TAG"
         git push origin-push HEAD:main
-        git tag -d "$CI_COMMIT_TAG"
-        git tag "$CI_COMMIT_TAG" HEAD
-        git push origin-push --force "$CI_COMMIT_TAG"
+        git push origin-push --force "refs/tags/$CI_COMMIT_TAG"
+        git checkout --detach "$CI_COMMIT_TAG"
         echo "==> Pushed bump commit to main and force-updated $CI_COMMIT_TAG"
 
   'Upload to S3':
