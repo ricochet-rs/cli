@@ -1,8 +1,10 @@
 # Publishes the version and checksums of each CLI build to https://ricochet.rs/cli-releases.json,
 # which Renovate reads to update the pinned builds in ricochet-rs/skills.
 
+# The condition matches the one in binaries.yaml.
 when:
   - event: tag
+    evaluate: 'not (CI_COMMIT_MESSAGE startsWith "chore: bump version to ")'
 
 depends_on:
   - binaries
@@ -21,13 +23,6 @@ steps:
       - |
         set -euo pipefail
         apk add -q --no-cache coreutils curl git jq openssh-client
-
-        # 'Push bump and tag' moves the tag, which starts a second pipeline that uploads every build again.
-        TAG_SHA=$(git ls-remote https://github.com/ricochet-rs/cli.git "refs/tags/$CI_COMMIT_TAG" "refs/tags/$CI_COMMIT_TAG^{}" | tail -n 1 | cut -f 1)
-        if [ "$(git rev-parse HEAD)" != "$TAG_SHA" ]; then
-          echo "==> $CI_COMMIT_TAG moved to $TAG_SHA, whose pipeline publishes the checksums"
-          exit 0
-        fi
 
         # Crow expands brace-form variables before the shell runs, so write $VERSION without braces here.
         VERSION=$(echo "$CI_COMMIT_TAG" | sed 's/^v//')
