@@ -1,0 +1,84 @@
+# Publishes the version and checksums of each CLI build to https://ricochet.rs/cli-releases.json,
+# which Renovate reads to update the pinned builds in ricochet-rs/skills.
+
+when:
+  - event: tag
+
+depends_on:
+  - binaries
+  - binaries-mac
+
+labels:
+  agent: thumper
+
+steps:
+  'Update cli-releases.json':
+    image: reg.ricochet.rs/docker.io/library/alpine:3.25
+    environment:
+      WEB_DEPLOY_KEY:
+        from_secret: ricochet-bot-deploy-key-web
+    commands:
+      - |
+        set -euo pipefail
+        apk add -q --no-cache coreutils curl git jq openssh-client
+
+        # 'Push bump and tag' moves the tag, which starts a second pipeline that uploads every build again.
+        TAG_SHA=$(git ls-remote https://github.com/ricochet-rs/cli.git "refs/tags/$CI_COMMIT_TAG" "refs/tags/$CI_COMMIT_TAG^{}" | tail -n 1 | cut -f 1)
+        if [ "$(git rev-parse HEAD)" != "$TAG_SHA" ]; then
+          echo "==> $CI_COMMIT_TAG moved to $TAG_SHA, whose pipeline publishes the checksums"
+          exit 0
+        fi
+
+        # Crow expands brace-form variables before the shell runs, so write $VERSION without braces here.
+        VERSION=$(echo "$CI_COMMIT_TAG" | sed 's/^v//')
+        mkdir -p /tmp/builds && cd /tmp/builds
+        sha256_of() {
+          for file in "$1" "$1.sha256"; do
+            curl -fsSL --retry 5 --retry-all-errors -o "$file" "https://dl.ricochet.rs/ricochet-cli/v$VERSION/$file" || return 1
+          done
+          sha256sum -c "$1.sha256" >&2 || return 1
+          cut -d ' ' -f 1 "$1.sha256"
+        }
+        LINUX_X86_64=$(sha256_of "ricochet-$VERSION-linux-x86_64.tar.gz")
+        LINUX_AARCH64=$(sha256_of "ricochet-$VERSION-linux-aarch64.tar.gz")
+        MACOS_X86_64=$(sha256_of "ricochet-$VERSION-darwin-x86_64.tar.gz")
+        MACOS_AARCH64=$(sha256_of "ricochet-$VERSION-darwin-arm64.tar.gz")
+        WINDOWS_X86_64=$(sha256_of "ricochet-$VERSION-windows-x86_64.exe.tar.gz")
+
+        mkdir -p ~/.ssh && chmod 700 ~/.ssh
+        echo "$WEB_DEPLOY_KEY" > ~/.ssh/id_ed25519 && chmod 600 ~/.ssh/id_ed25519
+        ssh-keyscan -t ed25519 codefloe.com >> ~/.ssh/known_hosts 2>/dev/null
+
+        git clone -q --depth 1 ssh://git@codefloe.com/ricochet/web.git /tmp/web
+        cd /tmp/web
+        RELEASES=public/cli-releases.json
+        [ -f "$RELEASES" ] || echo '{"releases": []}' > "$RELEASES"
+        jq \
+          --arg version "v$VERSION" \
+          --arg date "$(date -u +%Y-%m-%d)" \
+          --arg linux_x86_64 "$LINUX_X86_64" \
+          --arg linux_aarch64 "$LINUX_AARCH64" \
+          --arg macos_x86_64 "$MACOS_X86_64" \
+          --arg macos_aarch64 "$MACOS_AARCH64" \
+          --arg windows_x86_64 "$WINDOWS_X86_64" \
+          '{
+            linux: {x86_64: {tar: $linux_x86_64}, aarch64: {tar: $linux_aarch64}},
+            macos: {x86_64: {tar: $macos_x86_64}, aarch64: {tar: $macos_aarch64}},
+            windows: {x86_64: {tar: $windows_x86_64}}
+          } as $checksums
+          | if any(.releases[]; .version == $version)
+            then .releases |= map(if .version == $version then .checksums = $checksums else . end)
+            else {latest: $version, releases: ([{version: $version, date: $date, checksums: $checksums}] + .releases)}
+            end' \
+          "$RELEASES" > /tmp/cli-releases.json
+        mv /tmp/cli-releases.json "$RELEASES"
+
+        git config user.name "ricochet-bot"
+        git config user.email "droid@ricochet.rs"
+        git add "$RELEASES"
+        if git diff --cached --quiet; then
+          echo "==> $RELEASES already lists $CI_COMMIT_TAG"
+        else
+          git commit -m "chore: add CLI v$VERSION to cli-releases.json"
+          git push origin HEAD:main
+        fi

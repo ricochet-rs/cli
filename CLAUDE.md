@@ -116,6 +116,7 @@ CI pipelines are in `.crow/` (Crow/Woodpecker CI):
 
 - `binaries.yaml` - Linux/Windows builds, S3 upload, GitHub release, version bump, Homebrew tap trigger (runs on tag)
 - `binaries-mac.yaml` - macOS builds and S3 upload (runs on tag)
+- `cli-releases.yaml` - Adds the version and checksums to `cli-releases.json` in `ricochet/web`, which Renovate reads for the pinned builds in `ricochet-rs/skills` (runs on tag)
 - `changelog.yaml` - Updates upcoming changelog issue on push to main
 - `lint.yaml` / `test.yaml` - PR checks
 
